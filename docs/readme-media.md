@@ -9,6 +9,7 @@
 - [Purpose](#purpose)
 - [Reproduce the fixture](#reproduce-the-fixture)
 - [Download button](#download-button)
+- [Recognition example](#recognition-example)
 - [Limits](#limits)
 
 ## Purpose
@@ -71,9 +72,17 @@ of both README buttons; [the button's tests](../tests/test_readme_download_butto
 compare them, rebuild everything but the glyphs without the font, and redraw
 the whole file where the font is installed.
 
+## Recognition example
+
+The README also quotes the result of one worker check using the signed
+Earlet v0.2.5 macOS release. The input was a computer-generated English
+sentence in 16 kHz mono PCM. With network access blocked, the bundled MLX
+speech worker returned the full sentence. This check covered the worker and
+bundled model on Apple Silicon.
+
 ## Limits
 
-This fixture verifies layout and appearance only. It is not a live capture,
-recognition, insertion, accessibility, permission, performance, or end-to-end
-proof. Native microphone and transcription behavior requires the checks in the
-[acceptance guide](acceptance.md).
+The rendered SwiftUI window shows the practice flow with fixture data. The
+single-sentence recognition check covers local model output. Use the
+[acceptance guide](acceptance.md) to check the microphone, shortcut, permissions,
+and text insertion in an actual app.
