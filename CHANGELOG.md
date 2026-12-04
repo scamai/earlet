@@ -8,6 +8,10 @@ notice adds a line under Unreleased in the same pull request.
 
 ## [Unreleased]
 
+### Docs
+
+- Lead the README with the Mac practice shortcut and a one-sentence offline recognition example.
+
 ## [0.2.5] - 2026-11-04
 
 ### Changed
