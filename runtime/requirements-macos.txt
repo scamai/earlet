@@ -19,7 +19,7 @@ charset-normalizer==3.5.1
     # via requests
 click==8.5.0
     # via huggingface-hub
-filelock==4.2.4
+filelock==4.3.0
     # via huggingface-hub
 fsspec==2026.9.0
     # via huggingface-hub
