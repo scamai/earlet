@@ -24,6 +24,72 @@ public struct DictationHistoryEntry: Codable, Equatable, Identifiable, Sendable 
         case recovered
     }
 
+    /// What Earlet's correction watch made of a dictation it typed in
+    /// (LEARNING.md §7): whether it could watch the field, whether it saw a
+    /// fix, and what it learned from it. Written when the watch has news,
+    /// so a row can say it while the dictation is still in the list. It
+    /// names vocabulary entries, the corrected spans the Vocabulary list
+    /// shows; never a pair still waiting whose written side is
+    /// secret-shaped (LEARNING.md §4.1).
+    public struct Learning: Codable, Equatable, Sendable {
+        public enum Outcome: String, Codable, Sendable, CaseIterable {
+            /// The field's text could not be read, or did not prove the
+            /// paste: Earlet could not watch it.
+            case notWatched = "not_watched"
+            /// Watched, and the dictation was left as it was.
+            case noFix = "no_fix"
+            /// Watched; it changed, but no change was kept long enough to
+            /// settle into a correction.
+            case changeNotKept = "change_not_kept"
+            /// A fix was seen; the learning rules took nothing from it.
+            case nothingLearned = "nothing_learned"
+            /// A fix was seen; it was already in the vocabulary.
+            case alreadyKnown = "already_known"
+            /// A fix was seen; it waits for the same fix on another dictation.
+            case needsAnotherFix = "needs_another_fix"
+            /// A fix was seen and taught the vocabulary something new.
+            case learned
+            /// Written by a newer version of the app: shown as nothing.
+            case unknown
+
+            public init(from decoder: Decoder) throws {
+                let raw = try decoder.singleValueContainer().decode(String.self)
+                self = Outcome(rawValue: raw) ?? .unknown
+            }
+        }
+
+        public var outcome: Outcome
+        /// What it learned: words, and rewrites as "heard → meant".
+        public var learned: [String]
+        /// Rewrites waiting for a second matching fix, as "heard → meant";
+        /// never a secret-shaped one.
+        public var waiting: [String]
+
+        public init(_ outcome: Outcome, learned: [String] = [], waiting: [String] = []) {
+            self.outcome = outcome
+            self.learned = learned
+            self.waiting = waiting
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            outcome = try container.decode(Outcome.self, forKey: .outcome)
+            learned = try container.decodeIfPresent([String].self, forKey: .learned) ?? []
+            waiting = try container.decodeIfPresent([String].self, forKey: .waiting) ?? []
+        }
+
+        /// The watch saw the user change the dictation.
+        public var sawFix: Bool {
+            switch outcome {
+            case .changeNotKept, .nothingLearned, .alreadyKnown, .needsAnotherFix, .learned: return true
+            case .notWatched, .noFix, .unknown: return false
+            }
+        }
+
+        /// The watch could read the field.
+        public var watched: Bool { outcome != .notWatched && outcome != .unknown }
+    }
+
     public let id: UUID
     /// When the hold began, on the wall clock.
     public var recordedAt: Date
@@ -37,9 +103,13 @@ public struct DictationHistoryEntry: Codable, Equatable, Identifiable, Sendable 
     /// The bundle identifier of the app the words went to, when known.
     public var appBundleID: String?
     public var delivery: Delivery
+    /// What the correction watch made of it; nil when there was no watch
+    /// (learning off, the words were not typed in, or saved by a version
+    /// that did not record it) or it has no news yet.
+    public var learning: Learning?
 
     public init(id: UUID = UUID(), recordedAt: Date, text: String, audioSeconds: Double,
-                language: String?, appBundleID: String?, delivery: Delivery) {
+                language: String?, appBundleID: String?, delivery: Delivery, learning: Learning? = nil) {
         self.id = id
         self.recordedAt = recordedAt
         self.text = text
@@ -47,6 +117,7 @@ public struct DictationHistoryEntry: Codable, Equatable, Identifiable, Sendable 
         self.language = language
         self.appBundleID = appBundleID
         self.delivery = delivery
+        self.learning = learning
     }
 
     /// Words, counted the way the window counts them (`DictationWordCount`).
@@ -137,5 +208,38 @@ public struct DictationHistoryStats: Equatable, Sendable {
     public var wordsPerMinute: Int? {
         guard seconds >= 10 else { return nil }
         return Int((Double(words) / (seconds / 60)).rounded())
+    }
+}
+
+/// What the correction watch made of a set of dictations, counted only over
+/// the ones that carry a watch's record: a dictation saved with learning off,
+/// one that was not typed in, or one an older version saved, says nothing
+/// about learning and is left out of every count, the total included.
+public struct DictationLearningStats: Equatable, Sendable {
+    /// Dictations with a watch's record.
+    public var recorded: Int
+    /// Of those, the ones whose field Earlet could read.
+    public var watched: Int
+    /// Of those, the ones the user was seen to change.
+    public var fixesSeen: Int
+    /// Of those, the ones that taught the vocabulary something new.
+    public var learned: Int
+
+    public init(recorded: Int = 0, watched: Int = 0, fixesSeen: Int = 0, learned: Int = 0) {
+        self.recorded = recorded
+        self.watched = watched
+        self.fixesSeen = fixesSeen
+        self.learned = learned
+    }
+
+    public init(_ entries: some Sequence<DictationHistoryEntry>) {
+        self.init()
+        for entry in entries {
+            guard let learning = entry.learning, learning.outcome != .unknown else { continue }
+            recorded += 1
+            if learning.watched { watched += 1 }
+            if learning.sawFix { fixesSeen += 1 }
+            if learning.outcome == .learned { learned += 1 }
+        }
     }
 }

@@ -8,6 +8,37 @@ notice adds a line under Unreleased in the same pull request.
 
 ## [Unreleased]
 
+### Added
+
+- **macOS: History says what learning made of each dictation.** A
+  dictation typed in while "Learn from my corrections" is on now has a line
+  saying whether Earlet could read the field, whether it saw you fix the
+  words, and what it learned, naming the word: for example Learned “GCP”, or
+  Saw your fix: “airnet → Earlet” needs the same fix once more, or Couldn't
+  read this field, so a fix here isn't learned. Home's Last 7 days adds one line that counts how
+  many dictations Earlet could watch, in how many it saw a fix and how many
+  it learned from. Dictations saved before this version have no such line.
+
+### Fixed
+
+- **macOS: dictated words are put on the clipboard for this Mac only.**
+  When Earlet pastes your words, or puts them on the clipboard after a
+  refused paste, for Copy last text, History's Copy or Recover last
+  dictation, it now writes them with
+  the option macOS provides to keep clipboard contents out of Universal
+  Clipboard, so your iPhone, iPad and other Macs should not be offered them.
+  This has not yet been confirmed with a second device.
+- **macOS: the log names a failure without quoting it.** A failed
+  dictation, a saved recording that could not be transcribed and a
+  recording that did not start are now logged with a fixed name for what
+  went wrong. Before, a failed dictation or recovery could log the speech
+  engine's own error text, and the reason for a discarded result could
+  quote the recognized words.
+
+### Docs
+
+- Lead the README with the Mac practice shortcut and a one-sentence offline recognition example.
+
 ## [0.2.5] - 2026-11-04
 
 ### Changed

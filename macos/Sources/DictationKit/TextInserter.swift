@@ -39,6 +39,20 @@ public enum DictationInsertFailure: Sendable, Equatable, CustomStringConvertible
             return "the ⌘V keystroke could not be sent"
         }
     }
+
+    /// The log's name for this failure, from a fixed list (the attempt
+    /// log's `reason=`).
+    public var logCode: String {
+        switch self {
+        case .accessibilityPermissionMissing: return "accessibility_permission"
+        case .focusedElementNotEditable: return "field_not_editable"
+        case .noFocusedElement: return "no_field"
+        case .secureInputActive: return "secure_input"
+        case .secureFieldFocused: return "secure_field"
+        case .pasteNeverRequested: return "paste_not_requested"
+        case .keyEventPostFailed: return "key_event_failed"
+        }
+    }
 }
 
 /// The paste path. Insertion is paste-only: setting the field's value
@@ -47,8 +61,8 @@ public enum DictationInsertFailure: Sendable, Equatable, CustomStringConvertible
 ///
 /// 1. AX editability gate (`FocusEditabilityChecker`, read-only).
 /// 2. Secure Input gate (`SecureInputMonitor`, best-effort holder ID).
-/// 3. Delayed-render pasteboard write, tagged `ConcealedType`
-///    (`DelayedClipboardProvider`).
+/// 3. Delayed-render pasteboard write for this Mac only (`currentHostOnly`),
+///    tagged `ConcealedType` (`DelayedClipboardProvider`).
 /// 4. Synthesized ⌘V with a layout-resolved 'V' keycode (`KeyCodeResolver`).
 /// 5. Wait for the provider to be asked, or time out
 ///    (`PasteTimeoutClassifier`) — the failed-paste signal.
@@ -377,7 +391,10 @@ public final class TextInserter: @unchecked Sendable {
         let provider = DelayedClipboardProvider(text: text)
         let item = NSPasteboardItem()
         item.setDataProvider(provider, forTypes: [.string, concealedPasteboardType])
-        pasteboard.clearContents()
+        // For this Mac only: these words are on the clipboard only to be
+        // pasted, and Universal Clipboard would otherwise offer them to the
+        // user's other devices. The restore below puts back what was there.
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
         pasteboard.writeObjects([item])
         let changeCountAfterOurWrite = pasteboard.changeCount
 
@@ -508,13 +525,20 @@ public final class TextInserter: @unchecked Sendable {
     ) async -> Bool {
         guard !text.isEmpty else { return false }
         await PendingClipboardRestore.shared.settle()
-        pasteboard.clearContents()
-        // Both types declared up front: `setData(forType:)` for an
-        // undeclared type is refused without an error.
-        pasteboard.declareTypes([.string, concealedPasteboardType], owner: nil)
-        let landed = pasteboard.setString(text, forType: .string)
-        pasteboard.setData(Data(), forType: concealedPasteboardType)
-        return landed
+        // For this Mac only, like the paste: Universal Clipboard would
+        // otherwise offer the words to the user's other devices.
+        // `prepareForNewContents(with:)` is the call that takes the option.
+        // `declareTypes(_:owner:)`, used here before, would clear the
+        // pasteboard again without it (AppKit documents it as
+        // `clearContents()` plus an implicit first item), so the words go
+        // in as one item that carries both types.
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
+        let item = NSPasteboardItem()
+        let held = item.setString(text, forType: .string)
+        // Data, not only a type: a marker with no data marks nothing.
+        item.setData(Data(), forType: concealedPasteboardType)
+        let written = pasteboard.writeObjects([item])
+        return held && written
     }
 
     // MARK: - Voice delete (undo the last insertion)

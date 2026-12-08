@@ -191,7 +191,9 @@ extension DictationModel {
         }
         switch outcome {
         case .failed(let failure):
-            env.log("the saved recording could not be transcribed (\(failure)); it is still kept")
+            // Which kind only: the failure's description can carry the
+            // worker's exception text.
+            env.log("the saved recording could not be transcribed (\(failure.logCode)); it is still kept")
             if Self.workerDied(failure) { Task { await restartWorker() } }
             status = DictationCopy.savedTakeRecoveryFailed
         case .text(let text):
@@ -372,9 +374,11 @@ extension DictationModel {
         // into Vocabulary or History is not a dictation to keep.
         if let app, app == env.ownBundleID { return false }
         let seconds = (take?.seconds ?? 0) > 0 ? take!.seconds : heldSeconds
-        let entry = DictationHistoryEntry(
+        var entry = DictationHistoryEntry(
             recordedAt: take?.startedAt ?? Date().addingTimeInterval(-heldSeconds),
             text: text, audioSeconds: seconds, language: language, appBundleID: app, delivery: delivery)
+        // Only words typed into a field were watched for corrections.
+        if delivery == .inserted { entry.learning = claimWatchRecord(for: entry.id) }
         history.enqueue(entry, recording: take?.audio)
         return true
     }

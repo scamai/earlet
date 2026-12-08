@@ -80,8 +80,9 @@ Ops:
      "quiet" (the silence pre-check), "language" (the language-probability
      gate), "junk" (the junk filter) or "other" (any other filter, or a
      decode that produced no words without one). Never the words:
-     `dropped_reason` stays the log's detail, and one of its forms quotes
-     the decoded text.
+     `dropped_reason` is detail for hosts only; one of its forms quotes
+     the decoded text, so the Mac logs only the rule before any ':'
+     (`PythonAsrTransport.dropLogCategory`).
      recovery (optional, true only): a Recover Last Dictation decode of a
      take an earlier decode may have emptied. The gates that judge whether
      the audio was speech -- the language-probability gate, the no-speech

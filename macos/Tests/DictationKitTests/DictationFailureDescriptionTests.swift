@@ -1,6 +1,7 @@
-// Failure descriptions reach Dictation's log and, before the app mapped them
-// to its own sentences, its status line. Every supported failure must remain
-// available with its specified diagnostic wording.
+// Failure descriptions are the diagnostic wording the command-line checks
+// print. Every supported failure must remain available with it. Dictation's
+// log never takes a description, since an ASR failure's carries the worker's
+// or the pipe's own text: it takes `logCode`, a fixed name per case.
 
 #if canImport(Testing)
 import Testing
@@ -48,6 +49,40 @@ struct DictationFailureDescriptionTests {
     func passwordRefusalIsExplicit() {
         let text = DictationInsertFailure.secureFieldFocused.description
         #expect(text.contains("password field"))
+    }
+
+    @Test("every failure has a fixed log name, and an ASR failure's text is never in it")
+    func logCodesCarryNoPayload() {
+        // Stands in for dictated words inside a worker's or the pipe's error.
+        let sentinel = "SENTINEL-dictated-words-7f3a"
+        let expected: [(DictationSession.SessionFailure, String)] = [
+            (.micPermissionDenied, "microphone_permission"),
+            (.emptyCapture, "empty_capture"),
+            (.emptyTranscript, "no_text"),
+            (.invalidSequencing(.wrongPhase), "invalid_sequence"),
+            (.asr(.engineError(sentinel)), "recognition_failed"),
+            (.asr(.ioError(sentinel)), "recognition_failed"),
+            (.insert(.accessibilityPermissionMissing), "accessibility_permission"),
+            (.insert(.focusedElementNotEditable), "field_not_editable"),
+            (.insert(.noFocusedElement), "no_field"),
+            (.insert(.secureInputActive(heldByOtherProcess: true)), "secure_input"),
+            (.insert(.secureInputActive(heldByOtherProcess: false)), "secure_input"),
+            (.insert(.secureFieldFocused), "secure_field"),
+            (.insert(.pasteNeverRequested), "paste_not_requested"),
+            (.insert(.keyEventPostFailed), "key_event_failed"),
+        ]
+        for (failure, code) in expected {
+            #expect(failure.logCode == code, "\(failure)")
+        }
+        let asr: [(DictationAsrFailure, String)] = [
+            (.workerUnavailable, "worker_unavailable"), (.notInitialized, "not_initialized"),
+            (.ioError(sentinel), "worker_io"), (.engineError(sentinel), "engine_error"),
+        ]
+        for (failure, code) in asr {
+            #expect(failure.logCode == code)
+        }
+        // Not vacuous: the description these replace in the log carries it.
+        #expect(DictationAsrFailure.engineError(sentinel).description.contains(sentinel))
     }
 }
 #endif

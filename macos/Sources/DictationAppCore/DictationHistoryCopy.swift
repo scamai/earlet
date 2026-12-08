@@ -94,6 +94,73 @@ public enum DictationHistoryCopy {
             : "\(count) saved dictations can't be opened with this Mac's history key."
     }
 
+    // ─── What the correction watch made of a dictation ───
+
+    /// A row's learning line: a glyph in its tone and a sentence, in the
+    /// row's secondary style.
+    public struct LearningLine: Equatable, Sendable {
+        public var symbol: String
+        public var tone: DictationColorRole
+        public var text: String
+    }
+
+    /// What a dictation's row says about its correction watch; nil when
+    /// there was no watch, or it ended before it could tell. Learned
+    /// entries and waiting rewrites are named, as the Vocabulary list names
+    /// them; a secret-shaped rewrite never reaches the record to be named.
+    public static func learning(_ learning: DictationHistoryEntry.Learning?, watching: Bool) -> LearningLine? {
+        guard let learning else {
+            return watching ? LearningLine(symbol: "eye", tone: .ink3, text: "Watching for your fixes…") : nil
+        }
+        switch learning.outcome {
+        case .notWatched:
+            return LearningLine(symbol: "eye.slash", tone: .ink3,
+                                text: "Couldn't read this field, so a fix here isn't learned")
+        case .noFix:
+            return LearningLine(symbol: "eye", tone: .ink3, text: "Watched for fixes: none made")
+        case .changeNotKept:
+            return LearningLine(symbol: "pencil", tone: .ink3,
+                                text: "Saw a change, but it didn't stay still long enough to learn from")
+        case .nothingLearned:
+            return LearningLine(symbol: "pencil", tone: .ink3, text: "Saw your fix; nothing in it to learn")
+        case .alreadyKnown:
+            return LearningLine(symbol: "checkmark", tone: .ink3, text: "Saw your fix; it's already in your vocabulary")
+        case .needsAnotherFix:
+            return LearningLine(symbol: "clock", tone: .wheatStrong, text: learning.waiting.isEmpty
+                ? "Saw your fix; the same fix once more and Earlet uses it"
+                : "Saw your fix: \(quoted(learning.waiting)) needs the same fix once more")
+        case .learned:
+            var text = "Learned \(quoted(learning.learned))"
+            if !learning.waiting.isEmpty { text += "; \(quoted(learning.waiting)) needs the same fix once more" }
+            return LearningLine(symbol: "checkmark.circle.fill", tone: .live, text: text)
+        case .unknown:
+            return nil
+        }
+    }
+
+    /// Home's line under the last seven days' figures; nil when none of
+    /// those dictations has a watch's record.
+    public static func learningSummary(_ stats: DictationLearningStats) -> String? {
+        guard stats.recorded > 0 else { return nil }
+        let typedIn = "the \(stats.recorded) \(stats.recorded == 1 ? "dictation" : "dictations") it typed in"
+        guard stats.watched > 0 else {
+            return "Learning: Earlet couldn't read the field for any of \(typedIn). It learns only in apps whose text it can read; adding a word in Vocabulary always works."
+        }
+        let watched = stats.watched < stats.recorded ? "\(stats.watched) of \(typedIn)"
+            : (stats.recorded == 1 ? typedIn : "all \(stats.recorded) dictations it typed in")
+        guard stats.fixesSeen > 0 else { return "Learning: Earlet could watch \(watched), and saw no fixes in them." }
+        let fixes = stats.fixesSeen == 1 ? "saw your fix in 1" : "saw your fixes in \(stats.fixesSeen)"
+        return "Learning: Earlet could watch \(watched), \(fixes) and learned from \(stats.learned)."
+    }
+
+    /// “GCP”, “GCP” and “jcp → GCP”, “a”, “b” and “c”: in English whatever
+    /// the system's language, like the rest of the window.
+    static func quoted(_ items: [String]) -> String {
+        let quoted = items.map { "“\($0)”" }
+        guard let last = quoted.last else { return "" }
+        return quoted.count == 1 ? last : quoted.dropLast().joined(separator: ", ") + " and " + last
+    }
+
     /// The question before a shorter keep deletes what it would.
     public static func keepQuestion(dictations: Int, recordings: Int) -> String {
         switch (dictations, recordings) {

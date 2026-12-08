@@ -43,7 +43,8 @@ struct DictationHomePane: View {
                 DictationHoldKeyCard(model: model)
             }
             if history.state == .ready, !history.entries.isEmpty {
-                DictationWeekSection(stats: history.lastSevenDays, navigation: navigation)
+                DictationWeekSection(stats: history.lastSevenDays, learning: history.lastSevenDaysLearning,
+                                     navigation: navigation)
             }
             if model.enabled && model.permissionStep == .ready {
                 DictationPracticeSection(model: model)
@@ -57,6 +58,8 @@ struct DictationHomePane: View {
 /// "time saved", which would need a typing speed nobody measured.
 private struct DictationWeekSection: View {
     let stats: DictationHistoryStats
+    /// What the correction watch made of the same dictations.
+    let learning: DictationLearningStats
     @ObservedObject var navigation: DictationWindowNavigation
 
     var body: some View {
@@ -71,6 +74,9 @@ private struct DictationWeekSection: View {
                     GridRow { words; dictations }
                     GridRow { speaking; pace }
                 }
+            }
+            if let summary = DictationHistoryCopy.learningSummary(learning) {
+                DictationFootnote(summary, role: .ink)
             }
             DictationFootnote(DictationHistoryCopy.countsFootnote)
         }

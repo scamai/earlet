@@ -129,12 +129,18 @@ public struct DictationObservation: Sendable, Equatable {
     /// revision — what separates "No correction detected." from "No
     /// vocabulary change was learned." at an end that held its span.
     public var sawChange: Bool
+    /// The pasted span was found and a watch session ran over it, whatever
+    /// happened next. `false` when the observation ended before that: a
+    /// refusal, a field whose text could not be read or did not prove the
+    /// paste, or an interrupt that came first. The History pane tells "Earlet
+    /// couldn't read this field" from "watched, no fix" by it.
+    public var spanFound: Bool
 
     public init(
         dictatedText: String, formattedText: String?, pastedText: String, editedText: String?,
         terminalCondition: DictationTerminalCondition, observedApp: String,
         startedAt: Date, terminatedAt: Date,
-        spanObservedToEnd: Bool = false, sawChange: Bool = false
+        spanObservedToEnd: Bool = false, sawChange: Bool = false, spanFound: Bool = false
     ) {
         self.dictatedText = dictatedText
         self.formattedText = formattedText
@@ -146,6 +152,7 @@ public struct DictationObservation: Sendable, Equatable {
         self.terminatedAt = terminatedAt
         self.spanObservedToEnd = spanObservedToEnd
         self.sawChange = sawChange
+        self.spanFound = spanFound
     }
 }
 

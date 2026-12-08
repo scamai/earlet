@@ -81,5 +81,38 @@ struct HistoryCopyTests {
         #expect(DictationHistoryCopy.delivery(.notInserted) != nil)
         #expect(DictationHistoryCopy.delivery(.recovered)?.contains("Recovered") == true)
     }
+
+    @Test("each watch outcome has its own line; learned and waiting entries are named, quoted")
+    func learningLines() {
+        typealias Learning = DictationHistoryEntry.Learning
+        let lines = Learning.Outcome.allCases.map { DictationHistoryCopy.learning(Learning($0), watching: false)?.text }
+        #expect(Set(lines.compactMap { $0 }).count == Learning.Outcome.allCases.count - 1, "two outcomes read the same")
+        #expect(DictationHistoryCopy.learning(Learning(.unknown), watching: false) == nil)
+        #expect(DictationHistoryCopy.learning(nil, watching: false) == nil)
+        #expect(DictationHistoryCopy.learning(nil, watching: true)?.text == "Watching for your fixes…")
+        #expect(DictationHistoryCopy.learning(Learning(.notWatched), watching: true)?.text
+                == "Couldn't read this field, so a fix here isn't learned", "an end's record wins over watching")
+        #expect(DictationHistoryCopy.learning(Learning(.learned, learned: ["GCP"], waiting: ["jcp → GCP"]),
+                                              watching: false)?.text
+                == "Learned “GCP”; “jcp → GCP” needs the same fix once more")
+        #expect(DictationHistoryCopy.learning(Learning(.learned, learned: ["GCP", "Saoirse", "1M"]), watching: false)?.text
+                == "Learned “GCP”, “Saoirse” and “1M”")
+        #expect(DictationHistoryCopy.learning(Learning(.needsAnotherFix, waiting: ["airnet → Earlet"]), watching: false)?.text
+                == "Saw your fix: “airnet → Earlet” needs the same fix once more")
+        #expect(DictationHistoryCopy.learning(Learning(.learned, learned: ["GCP"]), watching: false)?.tone == .live)
+    }
+
+    @Test("Home's learning line counts only recorded dictations, and says where learning works when none was read")
+    func learningSummary() {
+        #expect(DictationHistoryCopy.learningSummary(DictationLearningStats()) == nil)
+        #expect(DictationHistoryCopy.learningSummary(DictationLearningStats(recorded: 45, watched: 9, fixesSeen: 2, learned: 1))
+                == "Learning: Earlet could watch 9 of the 45 dictations it typed in, saw your fixes in 2 and learned from 1.")
+        #expect(DictationHistoryCopy.learningSummary(DictationLearningStats(recorded: 1, watched: 1, fixesSeen: 1, learned: 1))
+                == "Learning: Earlet could watch the 1 dictation it typed in, saw your fix in 1 and learned from 1.")
+        #expect(DictationHistoryCopy.learningSummary(DictationLearningStats(recorded: 3, watched: 3))
+                == "Learning: Earlet could watch all 3 dictations it typed in, and saw no fixes in them.")
+        #expect(DictationHistoryCopy.learningSummary(DictationLearningStats(recorded: 12))
+                == "Learning: Earlet couldn't read the field for any of the 12 dictations it typed in. It learns only in apps whose text it can read; adding a word in Vocabulary always works.")
+    }
 }
 #endif

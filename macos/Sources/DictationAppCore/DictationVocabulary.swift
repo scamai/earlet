@@ -130,14 +130,10 @@ public final class DictationVocabularyModel: ObservableObject {
     /// Never infer successful learning from a list changing in memory.
     public func observe(dictationID: String, dictated: String, edited: String,
                         at date: Date = Date(), observationID: UUID? = nil, revision: Int = 0, keepObserving: Bool = false, scene: LearningScene? = nil) async -> DictationLearning.ObserveOutcome {
-        guard observationID == nil || currentObservationID == observationID else {
-            return .init(candidates: 0, rejections: 0, wordsLearned: 0, aliasesLearned: 0, save: .unchanged)
-        }
+        guard observationID == nil || currentObservationID == observationID else { return .skipped }
         let generation = UUID()
         noticeGeneration = generation
-        guard let learning else {
-            return .init(candidates: 0, rejections: 0, wordsLearned: 0, aliasesLearned: 0, save: .unchanged)
-        }
+        guard let learning else { return .skipped }
         let result = await learning.observe(dictationID: dictationID, dictated: dictated, edited: edited, at: date, revision: revision, scene: scene)
         await refresh()
         let observationMatches = observationID == nil || currentObservationID == observationID

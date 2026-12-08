@@ -126,6 +126,21 @@ public final class DictationSession: @unchecked Sendable {
                 return "invalid trigger sequencing: \(reason)"
             }
         }
+
+        /// The log's name for this failure, from a fixed list (the attempt
+        /// log's `reason=`). Never `description`: an ASR failure's carries
+        /// the worker's or the pipe's own text (`DictationAsrFailure.logCode`
+        /// says which kind it was).
+        public var logCode: String {
+            switch self {
+            case .micPermissionDenied: return "microphone_permission"
+            case .emptyCapture: return "empty_capture"
+            case .asr: return "recognition_failed"
+            case .emptyTranscript: return "no_text"
+            case .insert(let failure): return failure.logCode
+            case .invalidSequencing: return "invalid_sequence"
+            }
+        }
     }
 
     /// A spoken (or gestured) instruction to the app itself, rather than text

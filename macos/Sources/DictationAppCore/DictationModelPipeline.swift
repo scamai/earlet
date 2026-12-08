@@ -139,7 +139,12 @@ extension DictationModel {
             return
         }
         if case .failed(let stage, let failure, _) = result {
-            env.log("dictation failed at \(stage): \(failure)")
+            // The stage and fixed names only. A failure's description can
+            // carry the worker's exception text or the pipe's error text,
+            // and the log never holds what was said.
+            var line = "dictation failed at \(stage): \(failure.logCode)"
+            if case .asr(let asr) = failure { line += " kind=\(asr.logCode)" }
+            env.log(line)
         }
         let interruption = env.capture.lastCaptureInterruption
         let interrupted = interruption != nil
@@ -355,6 +360,9 @@ extension DictationModel {
             return (.failed(.pasteNeverRequested), TextInserter.InsertTiming())
         }
         transcript.text = text
+        // A watch left unclaimed by an earlier dictation (its History save was
+        // skipped) must not reach this one's row.
+        unclaimedWatch = nil
         let revision = learningRevision
         var beforePaste: DictationCorrectionObserver.PasteSnapshot?
         if learningEnabled, env.learning != nil, let app = target.value {

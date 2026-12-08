@@ -51,25 +51,9 @@ final class DictationAttemptDiagnostics {
             fields = "result=inserted clipboard_unchanged=\(restored) restore_detached=\(measured.pasteTiming?.restoreDetached == true)"
         case .failed(let stage, let failure, let measured):
             timings = measured
-            let reason: String
-            switch failure {
-            case .micPermissionDenied: reason = "microphone_permission"
-            case .emptyCapture: reason = "empty_capture"
-            case .emptyTranscript: reason = "no_text"
-            case .asr: reason = "recognition_failed"
-            case .invalidSequencing: reason = "invalid_sequence"
-            case .insert(let insert):
-                switch insert {
-                case .secureFieldFocused: reason = "secure_field"
-                case .secureInputActive: reason = "secure_input"
-                case .accessibilityPermissionMissing: reason = "accessibility_permission"
-                case .focusedElementNotEditable: reason = "field_not_editable"
-                case .noFocusedElement: reason = "no_field"
-                case .pasteNeverRequested: reason = "paste_not_requested"
-                case .keyEventPostFailed: reason = "key_event_failed"
-                }
-            }
-            fields = "result=failed stage=\(stage) reason=\(reason)"
+            // The fixed list lives with the failure types, so the model's
+            // failure line uses the same names (`SessionFailure.logCode`).
+            fields = "result=failed stage=\(stage) reason=\(failure.logCode)"
         case .commandHandled(_, _, _, let measured), .spokenCommand(_, let measured):
             timings = measured
             fields = "result=command_completed"

@@ -30,10 +30,17 @@ jobs:
       - name: Boundary and Python gates
         run: python tools/run_tests.py --suite boundary --suite python-gate --ci
 
+  # The Mac suites run on the project's own Mac, never on a GitHub-hosted Mac.
+  # That runner accepts this workflow only from main, so the job runs on a push
+  # to main (a publication) and on a manual run from main, and never on a pull
+  # request: a pull request's code does not run on the project's machine.
+  # A fork, which has no such runner, skips the job.
   macos:
     name: Earlet (macOS)
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-26
+    if: >-
+      github.event.repository.fork == false && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 45
     env:
       TMPDIR: /tmp
@@ -41,10 +48,25 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: "3.11"
+      # actions/setup-python installs a Mac Python with `sudo installer`, which
+      # this runner cannot run, so the job uses the Mac's own Python 3.11 or
+      # later (Homebrew's when present) in a virtual environment outside the
+      # checkout. Neither step needs GITHUB_PATH, so ci-local runs them too.
       - name: Test dependencies
-        run: python -m pip install -r tests/requirements.txt
+        run: |
+          venv="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/earlet-venv"
+          for candidate in /opt/homebrew/bin/python3 python3; do
+            if command -v "$candidate" >/dev/null 2>&1 &&
+               "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+              "$candidate" -m venv --clear "$venv"
+              "$venv/bin/python" --version
+              "$venv/bin/python" -m pip install -r tests/requirements.txt
+              exit 0
+            fi
+          done
+          echo "::error::no Python 3.11 or later on this runner"
+          exit 1
       - name: Shared, Swift, and package gates
-        run: python tools/run_tests.py --suite boundary --suite python-gate --suite swift --suite mac-package --ci
+        run: |
+          export PATH="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/earlet-venv/bin:$PATH"
+          python tools/run_tests.py --suite boundary --suite python-gate --suite swift --suite mac-package --ci

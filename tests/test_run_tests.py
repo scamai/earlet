@@ -27,6 +27,8 @@ import harness
 
 FIXTURES = harness.ROOT / "tests/fixtures/run_tests"
 WORKFLOW = harness.ROOT.parents[1] / ".github/workflows/dictation-ci.yml"
+# The repository's hosted-CI policy, which names the self-hosted Mac pool; a copy of apps/dictation has neither file.
+CI_POLICY = harness.ROOT.parents[1] / ".github/scripts/hosted_ci_policy.py"
 HERE = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}[platform.system()]
 ELSEWHERE = next(name for name in ("linux", "macos", "windows") if name != HERE)
 CAPS = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "DOTNET_PROCESSOR_COUNT": "4"}
@@ -830,9 +832,25 @@ def test_an_older_swift_skips_the_macos_swift_suites_with_a_reason(suite_id, tmp
 # continue-on-error, and a job-level if: only with --all. So each job is one
 # dependency step and one runner step, identical locally and hosted.
 
-DISPATCH = "github.event_name == 'workflow_dispatch'"
-# macos-26: macos-15's default Xcode 16.4 carries Swift 6.1, older than macos/Package.swift allows.
-JOBS = {"linux": ("ubuntu-latest", None), "macos": ("macos-26", DISPATCH), "windows": ("windows-latest", DISPATCH)}
+# Hosted CI is off in this repository: the workflow runs only when dispatched, and a hosted macOS or
+# Windows job only when its own input asks for it.
+DISPATCH = "github.event_name == 'workflow_dispatch' && inputs.{}"
+# The macOS job runs on the repository's self-hosted Mac pool, never on GitHub-hosted macOS (owner
+# decision 2026-11-21): that Mac's Xcode 26.6 carries Swift 6.3, which macos/Package.swift (6.2 or
+# newer) allows. The pool's label set is read from the hosted-CI policy (MAC_RUNNER there), not
+# written here: this file is published with the app, and the export refuses a team machine's name.
+MAC = "<the policy's MAC_RUNNER>"
+
+
+def mac_runner() -> str:
+    found = re.search(r'^MAC_RUNNER = "([^"\n]+)"$', CI_POLICY.read_text(encoding="utf-8"), re.M)
+    assert found, f"{CI_POLICY.name} no longer sets MAC_RUNNER: update this test"
+    return found.group(1)
+
+
+def expected_jobs() -> dict[str, tuple[str, str | None]]:
+    return {"linux": ("ubuntu-latest", None), "macos": (mac_runner(), DISPATCH.format("macos")),
+            "windows": ("windows-latest", DISPATCH.format("windows"))}
 
 
 # The Linux job also runs the open-source export from the monorepo's tools/ (outside this app, never
@@ -847,13 +865,16 @@ def workflow_problems(text: str) -> list[str]:
     head, _, body = text.partition("\njobs:\n")
     if not re.search(r"^  workflow_dispatch:", head, re.M):
         problems.append("no workflow_dispatch trigger")
+    for trigger in ("push", "pull_request", "schedule"):
+        if re.search(rf"^  {trigger}:", head, re.M):
+            problems.append(f"{trigger} trigger: this workflow runs only when dispatched")
     jobs = dict(re.findall(r"^  ([a-z][\w-]*):\n((?:(?:    .*)?\n)*)", body + "\n", re.M))
-    for job, (runner, condition) in JOBS.items():
+    for job, (runner, condition) in expected_jobs().items():
         steps = jobs.get(job)
         if steps is None:
             problems.append(f"no {job} job")
             continue
-        if not re.search(rf"^    runs-on: {runner}$", steps, re.M):
+        if not re.search(rf"^    runs-on: {re.escape(runner)}$", steps, re.M):
             problems.append(f"{job} does not run on {runner}")
         found = re.search(r"^    if: (.+)$", steps, re.M)
         if (found.group(1).strip() if found else None) != condition:
@@ -880,20 +901,22 @@ def test_the_ci_workflow_runs_the_runner_on_each_platform():
 @pytest.mark.parametrize("anchor, replacement", [
     ("python tools/run_tests.py --platform linux --ci", "python tools/verify.py"),
     ("  workflow_dispatch:\n", ""),
-    (f"    if: {DISPATCH}\n    runs-on: macos-26", "    runs-on: macos-26"),
-    ("    runs-on: macos-26\n", "    runs-on: macos-15\n"),
+    (f"    if: {DISPATCH.format('macos')}\n    runs-on: {MAC}", f"    runs-on: {MAC}"),
+    ("  workflow_dispatch:\n", "  pull_request:\n  workflow_dispatch:\n"),
+    (f"    runs-on: {MAC}\n", "    runs-on: macos-26\n"),
     ("        run: python tools/run_tests.py --platform windows --ci\n",
      "        run: python tools/run_tests.py --platform windows --ci\n        continue-on-error: true\n"),
     ("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    strategy:\n      matrix: {}\n"),
     ("python -m pytest -q -p no:cacheprovider -rs", "true"),
     ("python -m pytest -q -p no:cacheprovider -rs", "python -m pytest test_export.py -q -p no:cacheprovider -rs"),
     ("python export.py --dry-run --ci", "python export.py --dry-run --report-only --ci"),
-], ids=["linux gate replaced", "no dispatch", "macos bills on every PR", "macos on a Swift 6.1 image",
+], ids=["linux gate replaced", "no dispatch", "macos without its dispatch input", "a pull_request trigger", "macos on GitHub-hosted macOS",
         "step-level escape", "matrix", "export tests dropped", "export tests narrowed to one file",
         "export dry-run ignores findings"])
 def test_the_workflow_check_catches_a_drifted_workflow(anchor, replacement):
     if not WORKFLOW.is_file():
         pytest.skip("a copy of apps/dictation without the repository's workflows")
+    anchor, replacement = (part.replace(MAC, mac_runner()) for part in (anchor, replacement))
     text = WORKFLOW.read_text(encoding="utf-8")
     assert text.count(anchor) == 1, "the workflow moved: update this case"
     assert workflow_problems(text.replace(anchor, replacement))

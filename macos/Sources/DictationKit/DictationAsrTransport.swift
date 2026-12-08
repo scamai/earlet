@@ -217,6 +217,20 @@ public enum DictationAsrFailure: Sendable, Equatable, CustomStringConvertible {
             return "ASR worker returned an error: \(detail)"
         }
     }
+
+    /// The log's name for this failure: the case alone, never its text.
+    /// `ioError` carries an IPC error's description and `engineError` the
+    /// worker's exception message (`asr_server.py`'s `main` replies with
+    /// `f"{type(e).__name__}: {e}"`), and nothing keeps either from quoting
+    /// what was said, so `description` stays out of the log.
+    public var logCode: String {
+        switch self {
+        case .workerUnavailable: return "worker_unavailable"
+        case .notInitialized: return "not_initialized"
+        case .ioError: return "worker_io"
+        case .engineError: return "engine_error"
+        }
+    }
 }
 
 /// Real transport: reuses `DictationIPC.PythonEngineClient`'s spawn/framing
@@ -230,6 +244,10 @@ public final class PythonAsrTransport: DictationAsrTransport, DictationPreviewTr
     @unchecked Sendable {
     private let config: EngineConfig
     private let stderrSink: (@Sendable (String) -> Void)?
+    /// The transport's own per-decode lines (a dropped utterance). The
+    /// process's stderr, which the app tees into its log
+    /// (`DictationLogSink`); a test passes a recorder.
+    private let standardError: @Sendable (String) -> Void
     private let modelDir: String?
     private let dbPath: String?
     private let client: any AsrWireClient
@@ -393,8 +411,12 @@ public final class PythonAsrTransport: DictationAsrTransport, DictationPreviewTr
         allowModelDownload: Bool = false,
         environment: [String: String] = [:],
         wireClient: (any AsrWireClient)? = nil,
-        stderrSink: (@Sendable (String) -> Void)? = nil
+        stderrSink: (@Sendable (String) -> Void)? = nil,
+        standardError: @escaping @Sendable (String) -> Void = { line in
+            PythonAsrTransport.writeStandardError(line)
+        }
     ) {
+        self.standardError = standardError
         self.modelId = hfId
         self.modelRevision = hfRevision
         self.allowModelDownload = allowModelDownload
@@ -873,9 +895,10 @@ public final class PythonAsrTransport: DictationAsrTransport, DictationPreviewTr
             // See AsrWorkerClient's equivalent: an intentionally-emptied
             // decode must say so, or a mis-armed guard eating real speech
             // looks exactly like a bad decode.
+            // The rule's name only (`dropLogCategory`): one reason quotes the
+            // decoded words.
             if let reason = resp["dropped_reason"]?.stringValue, !reason.isEmpty {
-                FileHandle.standardError.write(Data(
-                    "PythonAsrTransport: DROPPED utterance reason=\(reason)\n".utf8))
+                standardError("PythonAsrTransport: DROPPED utterance reason=\(Self.dropLogCategory(reason))\n")
             }
             // The worker names the engine that actually resolved
             // (`whisper_mac.py` (`WhisperMac.transcribe`, engine-resolution block)). The bias policy needs it, and it is
@@ -949,6 +972,31 @@ public final class PythonAsrTransport: DictationAsrTransport, DictationPreviewTr
             }
         }
         return data
+    }
+
+    // MARK: - What the log may say about a decode
+
+    /// The `dropped_reason` rules the worker sends (`whisper_mac.py`): its
+    /// silence pre-check, both forms of its language-probability gate, its
+    /// junk filter, and its hallucination-phrase backstop.
+    static let loggedDropRules: Set<String> = [
+        "silence-precheck", "language-prob-gate", "language-prob-gate+avg-logprob",
+        "junk-filter", "hallucination-phrase",
+    ]
+
+    /// The log's name for a `dropped_reason`: the rule before any `:`, when
+    /// it is one of `loggedDropRules`, and `other` for anything else. The
+    /// hallucination backstop's reason quotes the decoded text after its
+    /// colon (`hallucination-phrase:'Thank you.'`), and the log never holds
+    /// what was said.
+    static func dropLogCategory(_ reason: String) -> String {
+        let rule = String(reason.prefix { $0 != ":" })
+        return loggedDropRules.contains(rule) ? rule : "other"
+    }
+
+    /// The default `standardError`.
+    public static func writeStandardError(_ line: String) {
+        FileHandle.standardError.write(Data(line.utf8))
     }
 
     static func isoString(_ date: Date) -> String {

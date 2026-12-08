@@ -84,7 +84,15 @@ grow to hundreds of rows) pushed General and Troubleshooting out of sight.
    History ([History](#history)); four across, or two by two in a narrow
    window. Each count is worked out when the history changes, not on every
    redraw. The labels wrap rather than clip, and the key's hint breaks at its
-   separator.
+   separator. Under the figures, once one of those dictations carries a
+   correction watch's record ([What the watch made of each
+   dictation](#what-the-watch-made-of-each-dictation)), one line counts them:
+   "Learning: Earlet could watch 9 of the 45 dictations it typed in, saw your
+   fixes in 2 and learned from 1." It counts only dictations with a record,
+   which is why its total can be smaller than the dictations figure: a
+   dictation that was not typed in, was made with learning off, or was saved
+   by an earlier version has none. When none of them could be read it says
+   so, and that adding a word in Vocabulary always works.
 8. "Try dictation", while dictation is on and every permission is ready
    ([Try dictation](#try-dictation)).
 
@@ -570,8 +578,10 @@ A watch that saw no edit, or could not read the field (no focused field, the
 span missing or moved, a secure field, another app, an unknown paste target),
 ends with no notice: those are most dictations, and the disclosure under the
 switch already says that Earlet learns only in apps whose text it can read
-(.Codex/decisions.md, 2026-10-29). A stale or abandoned watch cannot replace
-the notice for a newer dictation. VoiceOver hears each notice, refusal and
+(.Codex/decisions.md, 2026-10-29). On the Mac the dictation's History row
+records it instead, without interrupting anything
+([What the watch made of each dictation](#what-the-watch-made-of-each-dictation)).
+A stale or abandoned watch cannot replace the notice for a newer dictation. VoiceOver hears each notice, refusal and
 receipt as it arrives.
 
 The Mac observer reports whether the inserted span stayed readable through
@@ -669,6 +679,49 @@ words, and Play is disabled while one runs. Empty, off and locked are each
 their own state: "No dictations yet", "History is off" with Turn On History,
 and "History is locked" with Try Again, whose sentence says to unlock the
 login keychain in Keychain Access first.
+
+#### What the watch made of each dictation
+
+A dictation typed in while "Learn from my corrections" is on gets one more
+line under its details, saying what its correction watch
+([LEARNING.md §7](../LEARNING.md#7-observers-and-privacy)) made of it. It is
+the quiet, after-the-fact place for the answer the notices deliberately leave
+out: most watches end without a notice, so this is where a user can see
+whether Earlet could watch a field at all, and whether it saw and learned a
+fix. A glyph in its tone leads; the sentence is the row's secondary text, and
+VoiceOver reads the two as one.
+
+| Record | Line |
+|---|---|
+| (watch running) | "Watching for your fixes…" |
+| `not_watched`: the field's text could not be read, or did not prove the paste | "Couldn't read this field, so a fix here isn't learned" |
+| `no_fix`: watched, left as it was | "Watched for fixes: none made" |
+| `change_not_kept`: changed, but nothing stayed still long enough to settle (§7) | "Saw a change, but it didn't stay still long enough to learn from" |
+| `nothing_learned`: a fix the rules take nothing from (an ordinary word, a rewording) | "Saw your fix; nothing in it to learn" |
+| `already_known` | "Saw your fix; it's already in your vocabulary" |
+| `needs_another_fix` | "Saw your fix: “airnet → Earlet” needs the same fix once more" |
+| `learned` | "Learned “GCP”", with "; “jcp → GCP” needs the same fix once more" when a rewrite is waiting too |
+
+The record names learned words and rewrites, and rewrites still waiting, as
+the Vocabulary list writes them. A waiting rewrite whose written side is
+secret-shaped (LEARNING.md §4.1) is never named, in the row or in the file:
+the line then says only that the same fix is needed once more. The record is
+the latest settled revision's: a later revision that reverts the fix takes the
+word off the row with the vocabulary, and the watch's end keeps a revision's
+record. Without a revision, the end decides between `not_watched`, `no_fix`
+and `change_not_kept`. A watch that the next dictation, a pause or the switch
+ended before it found its span leaves no line, since whether that field can be
+read is not known; one they ended after finding it records what it saw. The
+"Watching" line is kept in memory only, so a quit never leaves a row saying it
+is watched.
+
+The record is sealed with its dictation (`DictationHistoryEntry.Learning`):
+the entry file is written again when the watch has news, after the
+dictation's own save, and not at all once the dictation has been deleted or
+pruned, so a watch never brings a deleted dictation back. A dictation saved
+before this record existed has none; an outcome a newer version wrote reads as
+nothing, and its dictation still shows. Windows keeps no history, so it has no
+such line.
 
 **Without the key.** When the keychain refuses (locked, or the user denied a
 build whose signature changed), the history reads as locked: nothing is
@@ -787,6 +840,16 @@ the folder cannot be opened, the status line names the path. The log records:
   characters, words or hashes. A missing response is `n/a`; an empty response
   is zero. The post-format candidate is not a readback of the receiving field,
   and no repetition is automatically removed on the strength of these counts;
+- for a failed dictation, a capture that did not start, or a saved recording
+  that could not be recovered, fixed names for the failure, with its stage
+  where it has one (`SessionFailure.logCode`; a recognition failure gives its
+  kind: `engine_error`, `worker_io`, `not_initialized` or
+  `worker_unavailable`), never the worker's exception text or the pipe's
+  error text;
+- for a decode the worker emptied on purpose, the name of the rule that did
+  it (`silence-precheck`, either form of `language-prob-gate`, `junk-filter`,
+  `hallucination-phrase`, or `other`), never the words the
+  hallucination-phrase rule quotes in its reason;
 - after a refused paste, whether the words reached the clipboard and whether
   they are available in the app;
 - after Copy last text, whether the copy succeeded or failed and kept the text

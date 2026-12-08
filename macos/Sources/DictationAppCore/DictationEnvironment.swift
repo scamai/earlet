@@ -432,12 +432,17 @@ public struct DictationCorrectionWatchEnd: Sendable, Equatable {
     /// whether the change was kept, reverted or never settled into a
     /// revision.
     public var sawChange: Bool
+    /// The pasted span was found and watched (`DictationObservation.spanFound`):
+    /// what tells a field Earlet could not read from one it watched.
+    public var watched: Bool
 
-    public init(reason: String, editedSpan: String?, spanObservedToEnd: Bool = false, sawChange: Bool = false) {
+    public init(reason: String, editedSpan: String?, spanObservedToEnd: Bool = false, sawChange: Bool = false,
+                watched: Bool = false) {
         self.reason = reason
         self.editedSpan = editedSpan
         self.spanObservedToEnd = spanObservedToEnd
         self.sawChange = sawChange
+        self.watched = watched
     }
 }
 
@@ -893,7 +898,8 @@ final class AccessibilityCorrectionWatch: DictationCorrectionWatch {
         DictationCorrectionWatchEnd(reason: result.observation.terminalCondition.rawValue,
                                     editedSpan: result.observation.editedText,
                                     spanObservedToEnd: result.observation.spanObservedToEnd,
-                                    sawChange: result.observation.sawChange)
+                                    sawChange: result.observation.sawChange,
+                                    watched: result.observation.spanFound)
     }
 }
 

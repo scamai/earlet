@@ -602,6 +602,11 @@ rejected or saved is specified in
 [Learning feedback, receipts and Undo](docs/design-macos.md#learning-feedback-receipts-and-undo)
 (both apps; Windows has the receipt and Undo in its window and its
 notification-area menu, and its indicator says the correction was remembered).
+On the Mac each dictation's History row also records what its watch made of
+it, the watches that end with no notice included: whether the field could be
+read, whether a fix was seen, and what was learned or is waiting, by name
+except for a secret-shaped pair still waiting
+([What the watch made of each dictation](docs/design-macos.md#what-the-watch-made-of-each-dictation)).
 Anchor diagnostics record only a reason, attempt count, lengths, selection
 offsets, a fixed read-source label and the numeric AX error, never field or
 dictated text. A successful AX read whose terminal layout is not recognized

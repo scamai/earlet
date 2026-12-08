@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="macos/Resources/AppIcon-master.png" alt="" width="96">
+  <img src="macos/Resources/AppIcon-master.png" alt="" width="76">
 </p>
 
 <h1 align="center">Earlet</h1>
 
 <p align="center">
-  <strong>Your voice, right where you type.</strong><br>
-  Native on Mac. Local speech recognition. No account required.
+  <strong>Dictate into the text field you already use.</strong><br>
+  Speech recognition runs on your Mac. No account required.
 </p>
 
 <p align="center">
@@ -16,21 +16,28 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">Build from source</a>
+  <strong><a href="#your-first-dictation">Try one sentence</a></strong>
   &nbsp; · &nbsp;
-  <a href="SUPPORT.md">Get help</a>
+  <a href="#quick-start">Build from source</a>
 </p>
+
+<p align="center">
+  Hold <kbd>Right ⌘</kbd> · Speak · Release to insert
+</p>
+
+**One sentence recognized offline.** The [bundled speech worker in Earlet v0.2.5](docs/readme-media.md#recognition-example) returned this text from a computer-generated voice sample:
+
+> Please move the design review to Friday morning.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/mac-window-dark.png">
-    <img src="docs/assets/mac-window-light.png" alt="Native macOS Earlet Home window showing the hold-to-talk shortcut and Try dictation practice field" width="640">
+    <img src="docs/assets/mac-window-light.png" alt="Native macOS Earlet Home window showing the hold-to-talk shortcut and Try dictation practice field" width="600">
   </picture>
 </p>
 
 <p align="center">
-  <kbd>Right ⌘</kbd> &nbsp; Hold. Speak. Release to insert.<br>
-  <sub>Native interface detail with fixture state. <a href="docs/readme-media.md">How it was made</a>.</sub>
+  <sub>The native Mac practice field shown with sample data. <a href="docs/readme-media.md">About this image</a>.</sub>
 </p>
 
 <a name="start-here"></a>
@@ -285,7 +292,9 @@ docs/      Development, design, and acceptance guides
 
 [Contributions](CONTRIBUTING.md) follow the documented tests and sign-off
 requirements. [Automated checks](https://github.com/scamai/earlet/actions/workflows/ci.yml)
-run on GitHub. Report security problems [privately](SECURITY.md).
+run the Linux suites on GitHub for every pull request, and the Mac suites on
+the project's own Mac after each publication to `main`. Report security
+problems [privately](SECURITY.md).
 
 Apache License 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE), and
 [REUSE.toml](REUSE.toml) for terms and third-party notices.

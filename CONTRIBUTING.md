@@ -83,6 +83,14 @@ python3 tools/run_tests.py          # run them; exit 0 only if every gating suit
 | Windows x64 | The Windows app and its .NET tests, the Python tests, and an app package. The app runs only on Windows. |
 | Linux | The Python tests, the .NET tests, a cross-build of the Windows app and the platform-free Swift learning target. Neither app runs on Linux. |
 
+The automated checks on a pull request run the boundary and Python suites on
+GitHub's Linux runner. The Mac suites (Swift and the app package) run on the
+project's own Mac only after a publication reaches `main`, never on a pull
+request, so a change to the Mac app needs the `tools/run_tests.py` summary
+from your own Mac in the pull request. Run it in your login session: over ssh,
+or on that Mac runner, which has no login session, the four Swift tests that
+register hot keys or write to a pasteboard are skipped and counted as skipped.
+
 Building an app on its own:
 
 ```bash

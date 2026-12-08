@@ -83,9 +83,12 @@ carry the most risk:
   clipboard, send the paste keystroke (Command-V, Ctrl+V) to the focused app,
   and then put back what the clipboard held, unless something else wrote to
   the clipboard meanwhile. Windows marks its own clipboard writes to stay out
-  of clipboard history and cloud sync. Pasting into an app the user did not
-  have in front, losing or leaking the user's clipboard, or a restore that
-  overwrites a newer copy are in scope.
+  of clipboard history and cloud sync. The Mac writes the words for this Mac
+  only (`currentHostOnly`), so Universal Clipboard does not offer them to the
+  user's other devices; this has not yet been checked on a device
+  ([Insertion, the clipboard and lost words](DESIGN.md#insertion-the-clipboard-and-lost-words)).
+  Pasting into an app the user did not have in front, losing or leaking the
+  user's clipboard, or a restore that overwrites a newer copy are in scope.
 - **Password fields.** Both apps refuse to type into a password field: they
   check when the key goes down and again just before the paste, and the Mac
   also refuses while Secure Input is on. A way past that refusal is a
@@ -129,7 +132,11 @@ carry the most risk:
   is saved; it never falls back to plain text, and a keychain that refused is
   not asked again until Try Again. A dictation saved by a newer version of the
   app, which this one cannot read, is kept as it is rather than offered for
-  deletion. A dictation refused for a password field or Secure Input is never
+  deletion. A dictation typed in while learning is on also records, in the
+  same sealed file, what its correction watch made of it: whether the field
+  could be read, whether a fix was seen, and the words and rewrites it learned
+  or left waiting, as the Vocabulary list shows them; a waiting rewrite whose
+  written side looks like a password or a key is never recorded by name. A dictation refused for a password field or Secure Input is never
   saved, nor is a spoken command, a cancelled dictation or one into
   Earlet's own window (its practice field, or a field in its Vocabulary or
   History). Settings sets how long the words are kept (7 days, 30 days, 1 year

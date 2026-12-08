@@ -71,7 +71,8 @@ struct ClipboardFallbackTests {
                 + "Your words are kept: use Copy last text on Home or from Earlet's menu bar icon.")
     }
 
-    @Test("the live fallback writes the text and the concealed marker to the pasteboard it is given")
+    @Test("the live fallback writes the text and the concealed marker to the pasteboard it is given",
+          .enabled(if: runsInGUISession(), "the pasteboard server runs only inside a GUI login session"))
     func liveFallbackWritesConcealedText() async throws {
         // A private named pasteboard: the user's general pasteboard is not
         // touched by this test.

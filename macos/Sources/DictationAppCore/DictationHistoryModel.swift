@@ -136,6 +136,12 @@ public final class DictationHistoryModel: ObservableObject {
     /// changes (and at each refresh and prune), not on every redraw, since
     /// counting words reads every saved dictation.
     @Published public private(set) var lastSevenDays = DictationHistoryStats()
+    /// What the correction watch made of the last seven days' dictations,
+    /// worked out with `lastSevenDays`.
+    @Published public private(set) var lastSevenDaysLearning = DictationLearningStats()
+    /// The dictations whose correction watch is still running: in memory
+    /// only, so a quit never leaves a row saying it is being watched.
+    @Published public private(set) var watching: Set<UUID> = []
 
     // ─── Reading ───
 
@@ -177,14 +183,47 @@ public final class DictationHistoryModel: ObservableObject {
 
     /// The saves handed over and not yet finished, so quitting can wait.
     private var inFlight: [UUID: Task<Void, Never>] = [:]
+    /// The last write handed over. Each write waits for the one before it,
+    /// so a watch's news about a dictation never reaches the store before
+    /// the dictation itself.
+    private var lastWrite: Task<Void, Never>?
 
     /// Saves without holding the caller: the release path hands a dictation
     /// over and moves on to the next one.
     func enqueue(_ entry: DictationHistoryEntry, recording: Data?) {
+        chain { [weak self] in await self?.record(entry, recording: recording) }
+    }
+
+    /// Records what the correction watch made of a dictation already handed
+    /// to `enqueue`, after its save. Nothing is written for a dictation the
+    /// history no longer holds.
+    func setLearning(_ learning: DictationHistoryEntry.Learning, for id: UUID) {
+        chain { [weak self] in await self?.writeLearning(learning, for: id) }
+    }
+
+    /// Whether the correction watch on a saved dictation is still running.
+    func setWatching(_ on: Bool, for id: UUID) {
+        if on { watching.insert(id) } else { watching.remove(id) }
+    }
+
+    private func chain(_ work: @escaping @MainActor () async -> Void) {
         let token = UUID()
-        inFlight[token] = Task { [weak self] in
-            await self?.record(entry, recording: recording)
+        let previous = lastWrite
+        let task = Task { [weak self] in
+            await previous?.value
+            await work()
             self?.inFlight[token] = nil
+        }
+        inFlight[token] = task
+        lastWrite = task
+    }
+
+    private func writeLearning(_ learning: DictationHistoryEntry.Learning, for id: UUID) async {
+        guard let store, state == .ready else { return }
+        do {
+            if let updated = try await store.updateLearning(id, learning) { show(updated) }
+        } catch {
+            fail(error, doing: "save what Earlet learned")
         }
     }
 
@@ -318,7 +357,9 @@ public final class DictationHistoryModel: ObservableObject {
         recordingBytes = snapshot.recordingBytes
         unreadable = snapshot.unreadable
         newer = snapshot.newer
-        lastSevenDays = stats(since: now().addingTimeInterval(-7 * Self.day))
+        let weekAgo = now().addingTimeInterval(-7 * Self.day)
+        lastSevenDays = stats(since: weekAgo)
+        lastSevenDaysLearning = DictationLearningStats(entries.lazy.filter { $0.recordedAt >= weekAgo })
     }
 
     private func fail(_ error: Error, doing what: String) {

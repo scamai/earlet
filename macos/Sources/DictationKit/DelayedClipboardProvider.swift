@@ -112,11 +112,26 @@ struct PasteboardSnapshot: Equatable, Sendable {
         return PasteboardSnapshot(items: items)
     }
 
+    /// Whether any item carries `org.nspasteboard.ConcealedType`.
+    var holdsConcealed: Bool {
+        items.contains { $0[concealedPasteboardType] != nil }
+    }
+
     /// Writes this snapshot back verbatim (eager write — restoring the
     /// user's PRIOR clipboard is not itself a dictation payload, so it does
     /// not need delayed rendering).
     func restore(to pasteboard: NSPasteboard) {
-        pasteboard.clearContents()
+        // Concealed content goes back for this Mac only. It may be words
+        // this app put there itself (`TextInserter.preserveOnClipboard`:
+        // after a refused paste, Copy last text, History's Copy), written
+        // for this Mac only; a plain restore would let Universal Clipboard
+        // offer them to the user's other devices. Anything else goes back
+        // as before.
+        if holdsConcealed {
+            pasteboard.prepareForNewContents(with: .currentHostOnly)
+        } else {
+            pasteboard.clearContents()
+        }
         let newItems = items.map { dict -> NSPasteboardItem in
             let item = NSPasteboardItem()
             for (type, data) in dict { item.setData(data, forType: type) }

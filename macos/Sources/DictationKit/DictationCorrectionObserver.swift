@@ -902,7 +902,9 @@ private final class ObservationSession: @unchecked Sendable {
             dictatedText: dictatedText, formattedText: nil, pastedText: pastedText, editedText: editedText,
             terminalCondition: condition, observedApp: observedApp,
             startedAt: startedAt, terminatedAt: Date(),
-            spanObservedToEnd: reportedSpan != nil, sawChange: sawChangeSnapshot())
+            spanObservedToEnd: reportedSpan != nil, sawChange: sawChangeSnapshot(),
+            // A session exists only once the pasted span was found.
+            spanFound: true)
         let candidates = editedText.map {
             DictationCorrectionDiffExtractor.candidates(dictated: dictatedText, edited: $0)
         } ?? []

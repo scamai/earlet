@@ -709,6 +709,9 @@ notices, the learning receipt with Undo, the save receipts with Save again,
 the sign-in note and Troubleshooting, and in the log the launch line and the
 per-attempt receipt
 ([Diagnostics and the log on Windows](#diagnostics-and-the-log-on-windows)).
+It has no History, so neither the Mac's per-dictation learning line nor
+Home's seven-day learning count
+([What the watch made of each dictation](design-macos.md#what-the-watch-made-of-each-dictation)).
 
 ### Password fields and Escape before the check
 

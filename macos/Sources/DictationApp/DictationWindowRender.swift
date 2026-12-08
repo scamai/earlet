@@ -313,23 +313,30 @@ final class DictationRenderRig {
     }
 
     /// Dictations over three days, in two languages, delivered three ways,
-    /// some with a second of recording.
+    /// some with a second of recording, and what the correction watch made
+    /// of the ones typed in.
     private func seedHistory() async {
         let now = Date()
         let hour: TimeInterval = 60 * 60
-        let samples: [(TimeInterval, String, Double, String?, String?, DictationHistoryEntry.Delivery, Bool)] = [
-            (0.2 * hour, "Let's review the first draft tomorrow and send the slides to the team before Friday.",
-             6.4, "en", "com.apple.TextEdit", .inserted, true),
-            (1.5 * hour, "明天下午一起看看第一版，确认文字和操作都能自然衔接。", 5.1, "zh", "com.apple.Notes", .inserted, true),
-            (3 * hour, "Can we move the call to three o'clock?", 2.6, "en", "com.apple.mail", .clipboard, false),
+        typealias Learning = DictationHistoryEntry.Learning
+        let samples: [(TimeInterval, String, Double, String?, String?, DictationHistoryEntry.Delivery, Bool, Learning?)] = [
+            (0.2 * hour, "Let's review the first draft with Brivioo tomorrow and send the slides before Friday.",
+             6.4, "en", "com.apple.TextEdit", .inserted, true,
+             Learning(.learned, learned: ["Brivioo"], waiting: ["brivio → Brivioo"])),
+            (1.5 * hour, "明天下午一起看看第一版，确认文字和操作都能自然衔接。", 5.1, "zh", "com.apple.Notes", .inserted, true,
+             Learning(.noFix)),
+            (2 * hour, "Ask Saoirse to check the numbers before the call.", 3.4, "en", "com.apple.Safari", .inserted, false,
+             Learning(.notWatched)),
+            (3 * hour, "Can we move the call to three o'clock?", 2.6, "en", "com.apple.mail", .clipboard, false, nil),
             (26 * hour, "Thanks for the notes. I'll fold them into the next version and share it this afternoon.",
-             7.9, "en", "com.apple.TextEdit", .inserted, false),
-            (50 * hour, "Remember to book the meeting room for Tuesday.", 3.2, "en", nil, .recovered, true),
+             7.9, "en", "com.apple.TextEdit", .inserted, false,
+             Learning(.needsAnotherFix, waiting: ["seer sha → Saoirse"])),
+            (50 * hour, "Remember to book the meeting room for Tuesday.", 3.2, "en", nil, .recovered, true, nil),
         ]
-        for (age, text, seconds, language, app, delivery, recorded) in samples {
+        for (age, text, seconds, language, app, delivery, recorded, learning) in samples {
             let entry = DictationHistoryEntry(recordedAt: now.addingTimeInterval(-age), text: text,
                                               audioSeconds: seconds, language: language, appBundleID: app,
-                                              delivery: delivery)
+                                              delivery: delivery, learning: learning)
             _ = try? await historyStore.append(entry, recording: recorded ? Data(count: 32_000) : nil)
         }
     }

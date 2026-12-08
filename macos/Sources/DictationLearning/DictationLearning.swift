@@ -18,10 +18,27 @@ import Foundation
 /// meantime are replayed onto the file's contents and saved. Meanwhile
 /// `snapshot().storage` says `.keepingUnreadableFile`.
 ///
-/// Results carry counts and an opaque undo token, never a dictated sentence.
+/// Results carry counts, an opaque undo token and the vocabulary entries an
+/// observation touched (the corrected spans the Vocabulary list shows
+/// anyway), never a dictated sentence.
 public actor DictationLearning {
 
-    /// What one observation did, in counts.
+    /// A heard → meant pair an observation learned or left waiting, with
+    /// whether its written side is secret-shaped (LEARNING.md §4.1): a
+    /// caller that shows a waiting pair must never show a secret-shaped one.
+    public struct Pair: Equatable, Sendable {
+        public var heard: String
+        public var meant: String
+        public var secret: Bool
+
+        public init(heard: String, meant: String, secret: Bool) {
+            self.heard = heard
+            self.meant = meant
+            self.secret = secret
+        }
+    }
+
+    /// What one observation did.
     public struct ObserveOutcome: Equatable, Sendable {
         public var candidates: Int
         public var rejections: Int
@@ -35,9 +52,23 @@ public actor DictationLearning {
         /// Only for a newly learned, successfully saved change. Invalidated
         /// by the next mutation; never permits undoing somebody else's edit.
         public var undoToken: UUID?
+        /// The words added for the first time, as the vocabulary writes them.
+        public var learnedWords: [String]
+        /// The pairs promoted to aliases.
+        public var learnedAliases: [Pair]
+        /// This dictation's pairs still waiting for a second matching fix
+        /// (`pendingCorrections` of them), secret-shaped ones included and
+        /// marked.
+        public var waiting: [Pair]
+        /// False when the observation was not applied at all: cancelled, or
+        /// a revision older than one already applied. Its zero counts then
+        /// say nothing about the dictation.
+        public var applied: Bool
 
         public init(candidates: Int, rejections: Int, wordsLearned: Int, aliasesLearned: Int,
-                    save: SaveOutcome, undoToken: UUID? = nil, pendingCorrections: Int = 0) {
+                    save: SaveOutcome, undoToken: UUID? = nil, pendingCorrections: Int = 0,
+                    learnedWords: [String] = [], learnedAliases: [Pair] = [], waiting: [Pair] = [],
+                    applied: Bool = true) {
             self.candidates = candidates
             self.rejections = rejections
             self.wordsLearned = wordsLearned
@@ -45,8 +76,21 @@ public actor DictationLearning {
             self.pendingCorrections = pendingCorrections
             self.save = save
             self.undoToken = undoToken
+            self.learnedWords = learnedWords
+            self.learnedAliases = learnedAliases
+            self.waiting = waiting
+            self.applied = applied
         }
+
+        /// What an observation that was not applied returns.
+        public static let skipped = ObserveOutcome(candidates: 0, rejections: 0, wordsLearned: 0,
+                                                   aliasesLearned: 0, save: .unchanged, applied: false)
     }
+
+    // ─── Described in counts only ───
+    // An outcome or a pair that reaches a log line, an assertion message or
+    // a debugger dump by interpolation says what happened, never a word.
+
 
     public enum SaveOutcome: Equatable, Sendable {
         /// Nothing in the file would change; nothing was written.
@@ -150,15 +194,11 @@ public actor DictationLearning {
     @discardableResult
     public func observe(dictationID: String, dictated: String, edited: String,
                         at date: Date = Date(), revision: Int = 0, scene: LearningScene? = nil) -> ObserveOutcome {
-        guard !Task.isCancelled else {
-            return ObserveOutcome(candidates: 0, rejections: 0, wordsLearned: 0, aliasesLearned: 0, save: .unchanged)
-        }
+        guard !Task.isCancelled else { return .skipped }
         // Actor scheduling may deliver an older queued callback after a newer
         // one. The sequence fences those callbacks, including after retraction.
         if revision > 0 {
-            guard revision > (observationRevisions[dictationID] ?? 0) else {
-                return ObserveOutcome(candidates: 0, rejections: 0, wordsLearned: 0, aliasesLearned: 0, save: .unchanged)
-            }
+            guard revision > (observationRevisions[dictationID] ?? 0) else { return .skipped }
             if observationRevisions[dictationID] == nil { observationOrder.append(dictationID) }
             observationRevisions[dictationID] = revision
             if observationOrder.count > 512 { observationRevisions.removeValue(forKey: observationOrder.removeFirst()) }
@@ -172,11 +212,20 @@ public actor DictationLearning {
         let token: UUID? = save == .saved && (!result.learnedWords.isEmpty || !result.learnedAliases.isEmpty)
             ? UUID() : nil
         if let token { lastLearningUndo = (token, before) }
+        let promoted = Set(result.learnedAliases)
+        let learnedAliases = state.aliases.filter { promoted.contains($0.heard) }.map {
+            Pair(heard: $0.heard, meant: $0.meant, secret: LearningPolicy.isSecretShaped($0.meant))
+        }
+        let waiting = state.pending.filter { $0.dictations.contains(dictationID) }.map {
+            Pair(heard: $0.heard, meant: $0.meant, secret: LearningPolicy.isSecretShaped($0.meant))
+        }
         return ObserveOutcome(candidates: result.candidates, rejections: extracted.rejections.count,
                               wordsLearned: result.learnedWords.count,
                               aliasesLearned: result.learnedAliases.count,
                               save: save, undoToken: token,
-                              pendingCorrections: state.pending.filter { $0.dictations.contains(dictationID) }.count)
+                              pendingCorrections: waiting.count,
+                              learnedWords: result.learnedWords, learnedAliases: learnedAliases,
+                              waiting: waiting)
     }
 
     /// Restores the exact vocabulary before the most recent learned change,
@@ -328,4 +377,21 @@ public actor DictationLearning {
     static func milliseconds(_ date: Date) -> Int64 {
         Int64((date.timeIntervalSince1970 * 1000).rounded(.down))
     }
+}
+
+extension DictationLearning.ObserveOutcome: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var description: String {
+        "ObserveOutcome(candidates: \(candidates), rejections: \(rejections), wordsLearned: \(wordsLearned), "
+            + "aliasesLearned: \(aliasesLearned), pendingCorrections: \(pendingCorrections), save: \(save), "
+            + "undo: \(undoToken != nil), named: \(learnedWords.count + learnedAliases.count + waiting.count), "
+            + "applied: \(applied))"
+    }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: ["description": description]) }
+}
+
+extension DictationLearning.Pair: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var description: String { "Pair(secret: \(secret))" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: ["secret": secret]) }
 }

@@ -35,12 +35,33 @@ final class DictationLearningFacadeTests: XCTestCase {
         FileManager.default.contents(atPath: url.path).flatMap(LearningStore.decode)
     }
 
+    func testObserveNamesOnlyItsOwnWaitingPairsAndMarksSecretOnes() async throws {
+        let learning = makeLearning(WordListLexicon(words: ["we", "use", "the", "wifi", "password", "is", "sunshine"]))
+        _ = await learning.observe(dictationID: "other", dictated: "we use trovio", edited: "we use Trovioo", at: t0)
+        let secret = await learning.observe(dictationID: "mine", dictated: "the wifi password is sunshine",
+                                            edited: "the wifi password is Sunshine42x!", at: t0.addingTimeInterval(1))
+        XCTAssertEqual(secret.learnedWords, [], "a secret-shaped word waits for a second dictation")
+        XCTAssertEqual(secret.waiting.map(\.secret), [true])
+        XCTAssertEqual(secret.pendingCorrections, 1)
+        XCTAssertFalse(secret.waiting.contains { $0.meant == "Trovioo" }, "another dictation's pair is not this one's")
+
+        let skipped = await learning.observe(dictationID: "mine", dictated: "the wifi password is sunshine",
+                                             edited: "the wifi password is sunshine", at: t0.addingTimeInterval(2),
+                                             revision: 1)
+        XCTAssertTrue(skipped.applied)
+        let stale = await learning.observe(dictationID: "mine", dictated: "the wifi password is sunshine",
+                                           edited: "the wifi password is Sunshine42x!", at: t0.addingTimeInterval(3),
+                                           revision: 1)
+        XCTAssertFalse(stale.applied, "a revision no newer than the last one applied is skipped, and says so")
+    }
+
     func testObserveLearnsReportsCountsAndWrites() async throws {
         let learning = makeLearning()
         let first = await learning.observe(dictationID: "d1", dictated: "we use trovio", edited: "we use Trovioo", at: t0)
         XCTAssertNotNil(first.undoToken)
         XCTAssertEqual(first, .init(candidates: 1, rejections: 0, wordsLearned: 1, aliasesLearned: 0,
-                                    save: .saved, undoToken: first.undoToken, pendingCorrections: 1))
+                                    save: .saved, undoToken: first.undoToken, pendingCorrections: 1,
+                                    learnedWords: ["Trovioo"], waiting: [DictationLearning.Pair(heard: "trovio", meant: "Trovioo", secret: false)]))
         XCTAssertEqual(onDisk()?.words.map(\.text), ["Trovioo"])
 
         let second = await learning.observe(dictationID: "d2", dictated: "we use trovio", edited: "we use Trovioo",
@@ -48,7 +69,8 @@ final class DictationLearningFacadeTests: XCTestCase {
         XCTAssertNotNil(second.undoToken)
         XCTAssertNotEqual(second.undoToken, first.undoToken)
         XCTAssertEqual(second, .init(candidates: 1, rejections: 0, wordsLearned: 0, aliasesLearned: 1,
-                                     save: .saved, undoToken: second.undoToken))
+                                     save: .saved, undoToken: second.undoToken,
+                                     learnedAliases: [DictationLearning.Pair(heard: "trovio", meant: "Trovioo", secret: false)]))
         XCTAssertEqual(onDisk()?.aliases.map { [$0.heard, $0.meant] }, [["trovio", "Trovioo"]])
         XCTAssertEqual(onDisk()?.aliases.first?.lastSeen, 1_790_000_001_000)
 
@@ -91,6 +113,14 @@ final class DictationLearningFacadeTests: XCTestCase {
                                                edited: "we use Trovioo", at: t0)
         let described = String(describing: outcome)
         XCTAssertFalse(described.contains("rovio"), described)
+        // It names what it learned for the History row; any of the ways a
+        // value reaches a log or a dump still says only what happened.
+        XCTAssertEqual(outcome.learnedWords, ["Trovioo"])
+        var dumped = ""
+        dump(outcome, to: &dumped)
+        for text in [String(reflecting: outcome), dumped, "\(outcome.waiting)"] {
+            XCTAssertFalse(text.contains("rovio"), text)
+        }
     }
 
     func testNothingToLearnWritesNothing() async {
@@ -230,7 +260,8 @@ final class DictationLearningFacadeTests: XCTestCase {
         let observed = await learning.observe(dictationID: "d1", dictated: "we use trovio", edited: "we use Trovioo",
                                               at: t0.addingTimeInterval(1))
         XCTAssertEqual(observed, .init(candidates: 1, rejections: 0, wordsLearned: 1, aliasesLearned: 0,
-                                      save: .refused, pendingCorrections: 1))
+                                      save: .refused, pendingCorrections: 1,
+                                      learnedWords: ["Trovioo"], waiting: [DictationLearning.Pair(heard: "trovio", meant: "Trovioo", secret: false)]))
         let removed = await learning.removeWord("Kubectl", at: t0.addingTimeInterval(2))
         XCTAssertEqual(removed, .refused)
         let meanwhile = await learning.snapshot()

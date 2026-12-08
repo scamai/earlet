@@ -673,14 +673,26 @@ final class FakeCorrectionWatch: DictationCorrectionWatch, @unchecked Sendable {
     /// The latest watch ends, reporting `span` as the pasted span's final text.
     /// The flags say what a continuous observer's end would: the span was
     /// still located and read at the end, and whether it ever changed.
+    /// `watched` says the watch found the pasted span.
     func finish(span: String?, reason: String = "edit_settled",
-                spanObservedToEnd: Bool = false, sawChange: Bool = false) {
+                spanObservedToEnd: Bool = false, sawChange: Bool = false, watched: Bool = false) {
         let onEnd = pending.mutate { p -> (@Sendable (DictationCorrectionWatchEnd) -> Void)? in
             defer { p = nil }
             return p
         }
         onEnd?(DictationCorrectionWatchEnd(reason: reason, editedSpan: span,
-                                           spanObservedToEnd: spanObservedToEnd, sawChange: sawChange))
+                                           spanObservedToEnd: spanObservedToEnd, sawChange: sawChange,
+                                           watched: watched))
+    }
+
+    /// The latest watch's end, held back: `finish` on another watch does not
+    /// deliver it, `deliver` does, the way an abandoned watch's end arrives
+    /// after the next dictation began.
+    func detachEnd() -> (@Sendable (DictationCorrectionWatchEnd) -> Void)? {
+        pending.mutate { p in
+            defer { p = nil }
+            return p
+        }
     }
 }
 
@@ -724,6 +736,19 @@ final class GatedLexicon: LearningLexicon, @unchecked Sendable {
 }
 
 // ─── Environment ───
+
+/// Whether this process runs inside a GUI login session. macOS registers
+/// Carbon hot keys and serves pasteboards only inside one; an ssh login, or a
+/// CI runner started as a background launchd agent, has none, and there the
+/// tests that need one are skipped with a reason instead of failing (measured
+/// 2026-11-04: the same four failed on a Mac with no login session, and the
+/// pasteboard writer passed in one). The probe is the public session
+/// dictionary, which is NULL outside a window server session (CGSession.h),
+/// never the code under test, so a broken registration still fails wherever a
+/// session exists.
+func runsInGUISession() -> Bool {
+    CGSessionCopyCurrentDictionary() != nil
+}
 
 /// A private defaults domain per harness, removed when the test ends.
 final class ScratchDefaults: @unchecked Sendable {

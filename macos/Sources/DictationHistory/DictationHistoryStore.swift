@@ -258,6 +258,30 @@ public actor DictationHistoryStore {
         return current
     }
 
+    /// Rewrites one saved dictation with what its correction watch made of
+    /// it, leaving its recording alone. Nil when the dictation is not in the
+    /// history (deleted, pruned, or never saved), which is then not written
+    /// back: the watch can outlive the dictation it watched.
+    @discardableResult
+    public func updateLearning(_ id: UUID, _ learning: DictationHistoryEntry.Learning) throws(Failure) -> Snapshot? {
+        var current = try load()
+        guard let index = current.entries.firstIndex(where: { $0.id == id }) else { return nil }
+        var entry = current.entries[index]
+        guard entry.learning != learning else { return current }
+        entry.learning = learning
+        let key = try writingKey()
+        let sealed: Data
+        do {
+            sealed = try DictationHistorySeal.seal(try JSONEncoder().encode(entry), kind: .entry, id: id, key: key)
+        } catch {
+            throw .disk(Self.describe(error))
+        }
+        try write(sealed, to: entryURL(id))
+        current.entries[index] = entry
+        snapshot = current
+        return current
+    }
+
     /// Deletes one dictation and its recording.
     @discardableResult
     public func delete(_ id: UUID) throws(Failure) -> Snapshot {

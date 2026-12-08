@@ -225,25 +225,67 @@ struct LiveWorkerDiagnosticsTests {
     }
 }
 
+/// Stands in for dictated words inside a worker's or the pipe's error text.
+/// It must never reach the log.
+private let logSentinel = "SENTINEL-dictated-words-7f3a"
+
 @MainActor
-@Suite("The model logs the failure detail the status line leaves out")
+@Suite("The model logs a failure's stage and kind, never its text")
 struct ModelDiagnosticsTests {
 
-    @Test("a failed dictation is logged with its stage and classification")
-    func failureIsLogged() async {
-        let lines = Locked([String]())
-        let harness = Harness()
+    /// A model whose log lines land in `lines`, and every worker of which
+    /// answers its first decode with `failure`: the replacement a pipe error
+    /// brings fails the same way, so the dictation ends failed.
+    private static func model(_ harness: Harness, failing failure: DictationAsrFailure,
+                              into lines: Locked<[String]>) -> DictationModel {
+        harness.workers.configure = { $0.state.mutate { $0.replies = [.failure(failure)] } }
         var env = harness.environment()
         env.log = { line in lines.mutate { $0.append(line) } }
-        let model = DictationModel(environment: env)
-        await model.toggle()
-        harness.workers.made[0].state.mutate { $0.replies = [.failure(.engineError("RuntimeError: bad"))] }
+        return DictationModel(environment: env)
+    }
 
+    private static func dictate(_ harness: Harness, _ model: DictationModel) async {
         harness.trigger.press()
         #expect(await eventually { model.recording })
+        // Audio through the collector, so the take is spooled and kept.
+        harness.capture.emitRetainedAudio([Float](repeating: 0.2, count: 16_000))
         harness.trigger.release()
         #expect(await eventually { !model.busy && !model.recording })
-        #expect(lines.get.contains { $0.contains("dictation failed at asr") && $0.contains("RuntimeError: bad") })
+    }
+
+    @Test("a failed dictation is logged with its stage and fixed names, and none of the failure's text",
+          arguments: [
+              (DictationAsrFailure.engineError("RuntimeError: " + logSentinel), "engine_error"),
+              (DictationAsrFailure.ioError("decodingFailed(underlying: " + logSentinel + ")"), "worker_io"),
+          ])
+    func failureIsLogged(failure: DictationAsrFailure, kind: String) async {
+        // Not vacuous: the line this replaces, "\(failure)", carried it.
+        #expect("\(DictationSession.SessionFailure.asr(failure))".contains(logSentinel))
+        let lines = Locked([String]())
+        let harness = Harness()
+        let model = Self.model(harness, failing: failure, into: lines)
+        await model.toggle()
+
+        await Self.dictate(harness, model)
+        #expect(lines.get.contains("dictation failed at asr: recognition_failed kind=\(kind)"), "\(lines.get)")
+        #expect(!lines.get.contains { $0.contains(logSentinel) }, "\(lines.get)")
+    }
+
+    @Test("a saved recording that cannot be recovered is logged by kind, without the failure's text")
+    func recoveryFailureIsLoggedByKind() async {
+        let lines = Locked([String]())
+        let harness = Harness()
+        let failure = DictationAsrFailure.engineError("ValueError: " + logSentinel)
+        let model = Self.model(harness, failing: failure, into: lines)
+        await model.toggle()
+        await Self.dictate(harness, model)
+        #expect(model.savedTake != nil, "an engine error keeps the take")
+
+        harness.workers.made[0].state.mutate { $0.replies = [.failure(failure)] }
+        await model.recoverLastDictation()
+        #expect(lines.get.contains("the saved recording could not be transcribed (engine_error); it is still kept"),
+                "\(lines.get)")
+        #expect(!lines.get.contains { $0.contains(logSentinel) }, "\(lines.get)")
     }
 }
 #endif

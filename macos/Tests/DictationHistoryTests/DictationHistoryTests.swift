@@ -534,4 +534,85 @@ struct KeychainKeysTests {
         try keys.destroy()
     }
 }
+
+@Suite("What the correction watch made of a dictation")
+struct HistoryLearningTests {
+    typealias Learning = DictationHistoryEntry.Learning
+
+    @Test("a watch's record is sealed with its dictation and reads back in a new store; the recording stays")
+    func updatePersists() async throws {
+        let folder = ScratchFolder()
+        let keys = MemoryHistoryKeys()
+        let store = DictationHistoryStore(directory: folder.url, keys: keys)
+        let saved = entry("we use Trovioo")
+        try await store.append(saved, recording: pcm("WATCHED-VOICE"))
+        let learning = Learning(.learned, learned: ["Trovioo"], waiting: ["trovio → Trovioo"])
+        let updated = try #require(try await store.updateLearning(saved.id, learning))
+        #expect(updated.entries.first?.learning == learning)
+
+        let reopened = DictationHistoryStore(directory: folder.url, keys: keys)
+        let snapshot = try await reopened.load()
+        #expect(snapshot.entries.first?.learning == learning)
+        #expect(try await reopened.recording(saved.id) == pcm("WATCHED-VOICE"), "rewriting the entry kept its recording")
+        for (_, data) in folder.files() {
+            #expect(!data.contains(Data("Trovioo".utf8)), "a learned word is on the disk in the clear")
+        }
+    }
+
+    @Test("a record for a dictation the history no longer holds is not written, so it never comes back")
+    func deletedStaysDeleted() async throws {
+        let folder = ScratchFolder()
+        let keys = MemoryHistoryKeys()
+        let store = DictationHistoryStore(directory: folder.url, keys: keys)
+        let kept = entry("words that stay")
+        let saved = entry("short-lived words")
+        try await store.append(kept, recording: nil)
+        try await store.append(saved, recording: nil)
+        try await store.delete(saved.id)
+        #expect(try await store.updateLearning(saved.id, Learning(.noFix)) == nil)
+        #expect(try await store.updateLearning(UUID(), Learning(.noFix)) == nil)
+        let reread = try await DictationHistoryStore(directory: folder.url, keys: keys).load()
+        #expect(reread.entries == [kept], "a record for one dictation reached another, or brought one back")
+    }
+
+    @Test("a dictation saved before the record existed reads with none, and a newer version's outcome hides nothing")
+    func olderAndNewerRecords() async throws {
+        let folder = ScratchFolder()
+        let key = SymmetricKey(size: .bits256)
+        let keys = MemoryHistoryKeys(key: key)
+        let store = DictationHistoryStore(directory: folder.url, keys: keys)
+        try await store.append(entry("today's words"), recording: nil)
+        let old = UUID(), future = UUID()
+        let files: [(UUID, String)] = [
+            (old, #"{"id":"\#(old.uuidString)","recordedAt":800000000,"text":"older words","audioSeconds":2,"delivery":"inserted"}"#),
+            (future, #"{"id":"\#(future.uuidString)","recordedAt":800000001,"text":"newer words","audioSeconds":2,"delivery":"inserted","learning":{"outcome":"taught_by_the_future","learned":["Zyx"],"later":true}}"#),
+        ]
+        for (id, json) in files {
+            try DictationHistorySeal.seal(Data(json.utf8), kind: .entry, id: id, key: key)
+                .write(to: folder.url.appendingPathComponent("entries/\(id.uuidString).sealed"))
+        }
+        let snapshot = try await DictationHistoryStore(directory: folder.url, keys: keys).load()
+        #expect(snapshot.newer == 0, "an unknown learning outcome hid a dictation")
+        #expect(snapshot.entries.first { $0.id == old }?.learning == nil)
+        let newer = try #require(snapshot.entries.first { $0.id == future }?.learning)
+        #expect(newer.outcome == .unknown)
+        #expect(newer.learned == ["Zyx"])
+        #expect(DictationLearningStats(snapshot.entries) == DictationLearningStats(),
+                "neither an older dictation nor an unknown outcome is counted")
+    }
+
+    @Test("the counts cover only the dictations a watch recorded")
+    func stats() {
+        let outcomes: [Learning.Outcome?] = [.notWatched, .noFix, .changeNotKept, .nothingLearned, .alreadyKnown,
+                                             .needsAnotherFix, .learned, .learned, nil, .unknown]
+        let entries = outcomes.map { outcome -> DictationHistoryEntry in
+            var made = entry("words")
+            made.learning = outcome.map { Learning($0) }
+            return made
+        }
+        #expect(DictationLearningStats(entries) == DictationLearningStats(recorded: 8, watched: 7, fixesSeen: 6, learned: 2))
+        #expect(Learning.Outcome.allCases.filter { Learning($0).sawFix }
+                == [.changeNotKept, .nothingLearned, .alreadyKnown, .needsAnotherFix, .learned])
+    }
+}
 #endif

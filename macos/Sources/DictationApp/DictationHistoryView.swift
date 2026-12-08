@@ -86,6 +86,7 @@ struct DictationHistoryPane: View {
                     ForEach(day.entries) { entry in
                         DictationHistoryRow(
                             entry: entry,
+                            watching: history.watching.contains(entry.id),
                             hasRecording: history.recordings.contains(entry.id),
                             playing: player.playing == entry.id,
                             canPlay: !model.recording,
@@ -217,6 +218,8 @@ private struct DictationSearchField: View {
 /// hover.
 private struct DictationHistoryRow: View {
     let entry: DictationHistoryEntry
+    /// Its correction watch is still running.
+    let watching: Bool
     let hasRecording: Bool
     let playing: Bool
     let canPlay: Bool
@@ -269,6 +272,9 @@ private struct DictationHistoryRow: View {
                 Text(narrow ? entry.recordedAt.formatted(date: .omitted, time: .shortened) + " · " + detail : detail)
                     .font(DictationType.callout)
                     .foregroundStyle(.brandInk2)
+                if let line = DictationHistoryCopy.learning(entry.learning, watching: watching) {
+                    DictationLearningLine(line: line)
+                }
             }
             Spacer(minLength: 8)
             HStack(spacing: 2) {
@@ -322,6 +328,26 @@ private struct DictationHistoryRow: View {
         }
         if let delivery = DictationHistoryCopy.delivery(entry.delivery) { parts.append(delivery) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// What the correction watch made of a dictation: its glyph in its tone,
+/// the sentence in the row's secondary style.
+private struct DictationLearningLine: View {
+    let line: DictationHistoryCopy.LearningLine
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: line.symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(DictationColor(line.tone))
+                .accessibilityHidden(true)
+            Text(line.text)
+                .font(DictationType.callout)
+                .foregroundStyle(.brandInk2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

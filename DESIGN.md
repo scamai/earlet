@@ -460,8 +460,15 @@ number on Windows). Windows restores what a paste uses (Unicode text, pictures
 as DIB, file lists, HTML and RTF, but not vector metafiles, Office embedding
 formats or private handle formats, nor anything over 256 MiB) and marks
 Earlet's own clipboard writes to stay out of Win+V history and cloud sync.
-The Mac marks its item as concealed (`org.nspasteboard.ConcealedType`) only;
-the transient and current-host-only markers are not set.
+The Mac marks its item as concealed (`org.nspasteboard.ConcealedType`) and
+writes the words for this Mac only (`currentHostOnly`, which AppKit documents
+as keeping the contents off the user's other devices, so Universal Clipboard
+does not offer them there). That holds for the paste and for every other time
+Earlet puts dictated words on the clipboard, which share one writer: after a
+refused paste, Copy last text, History's Copy and Recover last dictation. A
+restore that puts back concealed content writes it for this Mac only too. The
+transient marker is not set. No device has shown the other-device behaviour
+yet.
 
 ### Long takes, faults and lost recordings
 
@@ -612,13 +619,15 @@ and recognition errors are visible and retryable.
 No protocol field or internal detail in normal UI copy: no status, error or
 indicator line shows a source path, protocol field, enum or exception name,
 worker error text, model benchmark or deployment internals, or names another
-product. The hold-key caution reports observed OS activity generically. Raw
-failure detail belongs in the log, and the status line gives a fixed sentence
-for each failure. No ending, notice, receipt or menu item shows the dictated
-words. They appear only in the indicator's live preview while recording (on
-the Mac unless `DICTATION_PREVIEW=0`, on Windows only with
-`DICTATION_PREVIEW=1`), in each app's recent-result section, collapsed
-until the user opens it, and in the Mac's History pane.
+product. The hold-key caution reports observed OS activity generically.
+Failure detail belongs in the log, and the status line gives a fixed sentence
+for each failure. On the Mac that detail is fixed names (the stage, and for a
+recognition failure which kind), never the worker's or the pipe's error text,
+which nothing keeps from quoting what was said. No ending, notice, receipt or
+menu item shows the dictated words. They appear only in the indicator's live
+preview while recording (on the Mac unless `DICTATION_PREVIEW=0`, on Windows
+only with `DICTATION_PREVIEW=1`), in each app's recent-result section,
+collapsed until the user opens it, and in the Mac's History pane.
 
 The live preview keeps dictated greetings and sign-offs such as "Thank you."
 under the same rule as the final transcription. Meeting-style suppression of

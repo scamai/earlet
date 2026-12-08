@@ -1,5 +1,6 @@
 import Combine
 import CoreGraphics
+import DictationHistory
 import DictationLearning
 import Foundation
 import DictationAudioCapture
@@ -1205,7 +1206,7 @@ public final class DictationModel: ObservableObject {
         guard self.attempt === attempt else { return }
         switch result {
         case .failure(let reason):
-            env.log("capture did not start: \(reason)")
+            env.log("capture did not start: \(reason.logCode)")
             attempt.diagnostics.finish(.failed(stage: .capture, failure: reason, timings: .init()))
             // Shown before the hold ends, so the HUD goes from Listening
             // straight to the reason.
@@ -1532,6 +1533,24 @@ public final class DictationModel: ObservableObject {
     var learningRevision = 0
     private var observationScene: LearningScene?
 
+    /// What a recent watch made of its dictation, for that dictation's
+    /// History row: the record so far, the dictation it belongs to once it
+    /// is saved, the newest revision applied, and whether the watch ended.
+    struct WatchRecord {
+        var entry: UUID?
+        var learning: DictationHistoryEntry.Learning?
+        var sequence = 0
+        var ended = false
+    }
+    /// The watch of the dictation now being typed in, until its History save
+    /// claims it (`claimWatchRecord`). Cleared at each insertion, so a watch
+    /// never reaches another dictation's row.
+    var unclaimedWatch: UUID?
+    /// The latest few watches' records, oldest first; a revision may still be
+    /// learned after its watch ended, so a record outlives its watch.
+    private var watchRecords: [(token: UUID, record: WatchRecord)] = []
+    private static let watchRecordsKept = 8
+
     /// Off abandons correction observation; learned vocabulary stays available.
     public func setLearningEnabled(_ on: Bool) {
         env.settings.learningEnabled = on
@@ -1547,10 +1566,12 @@ public final class DictationModel: ObservableObject {
         guard learningEnabled, env.learning != nil else { return }
         let token = UUID()
         vocabulary.beginObservationFeedback(id: token)
+        beginWatchRecord(token)
         guard let app else {
             // An unknown paste app cannot prove that focus stayed in its field.
             env.log("learning: not observed (the target app is unknown)")
             vocabulary.endObservationFeedback(id: token, reason: "target_application_unknown")
+            endWatchRecord(token, DictationCorrectionWatchEnd(reason: "target_application_unknown", editedSpan: nil))
             return
         }
         observation = token
@@ -1570,6 +1591,9 @@ public final class DictationModel: ObservableObject {
     }
 
     private func observationEnded(_ end: DictationCorrectionWatchEnd, token: UUID, pasted: String) {
+        // An abandoned watch teaches nothing, but its end still says whether
+        // it could read the field: its History row records that.
+        defer { endWatchRecord(token, end) }
         guard observation == token else {
             env.log("learning: ignored the result of an abandoned observation (\(end.reason))")
             return
@@ -1605,6 +1629,10 @@ public final class DictationModel: ObservableObject {
             guard let self, self.learningRevision == generation, self.learningEnabled else { return }
             let outcome = await vocabulary.observe(dictationID: token.uuidString, dictated: pasted, edited: span,
                 at: Date(), observationID: token, revision: sequence, keepObserving: continuing, scene: scene)
+            if outcome.applied {
+                self.reviseWatchRecord(token, sequence: sequence, outcome: outcome,
+                                       unchanged: span.unicodeScalars.elementsEqual(pasted.unicodeScalars))
+            }
             if let terminalReason {
                 log("learning: observation ended (\(terminalReason)); \(DictationModel.describe(outcome))")
             } else {
@@ -1627,6 +1655,57 @@ public final class DictationModel: ObservableObject {
         vocabulary.endObservationFeedback(id: token, reason: "abandoned")
         env.correctionWatch.abandon()
         env.log("learning: observation abandoned (\(why))")
+    }
+
+    // ─── What each watch made of its dictation, for History ───
+
+    private func beginWatchRecord(_ token: UUID) {
+        unclaimedWatch = token
+        watchRecords.append((token, WatchRecord()))
+        if watchRecords.count > Self.watchRecordsKept { watchRecords.removeFirst() }
+    }
+
+    private func updateWatchRecord(_ token: UUID, _ change: (inout WatchRecord) -> Void) {
+        guard let index = watchRecords.firstIndex(where: { $0.token == token }) else { return }
+        let before = watchRecords[index].record
+        change(&watchRecords[index].record)
+        let after = watchRecords[index].record
+        guard let entry = after.entry else { return }
+        if let learning = after.learning, learning != before.learning { history.setLearning(learning, for: entry) }
+        if after.ended && !before.ended { history.setWatching(false, for: entry) }
+    }
+
+    /// A settled revision was learned from. Revisions can finish out of
+    /// order; only a newer one than the last applied changes the record.
+    private func reviseWatchRecord(_ token: UUID, sequence: Int, outcome: DictationLearning.ObserveOutcome,
+                                   unchanged: Bool) {
+        let known = Set(vocabulary.rows.map(\.title))
+        updateWatchRecord(token) { record in
+            guard sequence > record.sequence else { return }
+            record.sequence = sequence
+            record.learning = DictationLearningRecord.revised(record.learning, outcome: outcome,
+                                                              unchanged: unchanged, stillKnown: known.contains)
+        }
+    }
+
+    private func endWatchRecord(_ token: UUID, _ end: DictationCorrectionWatchEnd) {
+        updateWatchRecord(token) { record in
+            guard !record.ended else { return }
+            record.ended = true
+            record.learning = DictationLearningRecord.ended(record.learning, end: end)
+        }
+    }
+
+    /// The History save of the dictation just typed in takes its watch's
+    /// record so far, and the watch's later news goes to that dictation.
+    func claimWatchRecord(for entry: UUID) -> DictationHistoryEntry.Learning? {
+        guard let token = unclaimedWatch,
+              let index = watchRecords.firstIndex(where: { $0.token == token }) else { return nil }
+        unclaimedWatch = nil
+        watchRecords[index].record.entry = entry
+        let record = watchRecords[index].record
+        if !record.ended { history.setWatching(true, for: entry) }
+        return record.learning
     }
 
     /// Counts only: the log never holds a word.

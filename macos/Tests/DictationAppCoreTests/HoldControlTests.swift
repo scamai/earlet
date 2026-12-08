@@ -291,7 +291,8 @@ struct LiveHoldTriggerTests {
 // ─── Registration ───
 
 @MainActor
-@Suite("A recorded combination registered with macOS")
+@Suite("A recorded combination registered with macOS",
+       .enabled(if: runsInGUISession(), "macOS registers hot keys only inside a GUI login session"))
 struct ShortcutHotKeyCenterTests {
     /// A combination nothing on a Mac uses.
     let unused = DictationKeyShortcut(keyCode: UInt16(kVK_F19), modifiers: [.control, .option, .shift, .command])
