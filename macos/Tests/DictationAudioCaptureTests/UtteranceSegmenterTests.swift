@@ -122,8 +122,16 @@ struct UtteranceSegmenterTests {
     }
 
     @Test("runSegmenterChecks reports no failures (CLT-runnable self-check parity)")
-    func plainFunctionFallbackAgrees() {
-        #expect(runSegmenterChecks().isEmpty)
+    func plainFunctionFallbackAgrees() async {
+        // runSegmenterChecks() blocks its thread until a Task it starts has
+        // finished. Called straight from a test, that blocked thread is one of
+        // Swift Concurrency's cooperative threads, and on a Mac with few cores
+        // (GitHub's hosted runner) the Task never got one and the suite hung.
+        // The app calls it from a plain thread; so does this test.
+        let failures = await withCheckedContinuation { continuation in
+            Thread { continuation.resume(returning: runSegmenterChecks()) }.start()
+        }
+        #expect(failures.isEmpty)
     }
 
     @Test("UtteranceStream emits max-length-capped utterances incrementally, with zero silence")

@@ -40,6 +40,11 @@ jobs:
     timeout-minutes: 45
     env:
       TMPDIR: /tmp
+      # GitHub's hosted Mac has 3 cores. With Swift Testing's default
+      # parallelism, tests that block a thread while awaiting a Task can take
+      # every cooperative thread, and the suite stops making progress. One test
+      # at a time completes in about four minutes. XCTest keeps its workers.
+      SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: "1"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
