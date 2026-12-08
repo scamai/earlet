@@ -132,9 +132,15 @@ struct DictationTakeRecoveryTests {
 
     @Test("a slow recovery keeps its worker alive through housekeeping")
     func delayedRecoveryDoesNotIdleUnloadWorker() async {
+        // The idle window must outlast the gap between the failed dictation
+        // and the recovery's start (at 0.05 s a slow runner unloaded the
+        // worker in that gap, before the recovery began), and the recovery
+        // must outlast the window, so the check below falls after it, while
+        // staying inside its transcription deadline.
         var harness = Harness()
-        harness.timing.workerIdleSeconds = 0.05
+        harness.timing.workerIdleSeconds = 0.5
         harness.timing.housekeepingSeconds = 0.01
+        harness.timing.transcribeSeconds = 5
         let model = await enabled(harness)
         harness.workers.made[0].state.mutate {
             $0.replies = [.failure(.engineError("bad audio"))]
@@ -143,12 +149,12 @@ struct DictationTakeRecoveryTests {
         emitAudio(harness)
         await finish(harness, model)
         harness.workers.made[0].state.mutate {
-            $0.replies = [.delayed("recovered", seconds: 0.3)]
+            $0.replies = [.delayed("recovered", seconds: 2.0)]
         }
 
         let recovery = Task { await model.recoverLastDictation() }
         #expect(await eventually { model.recoveringSavedTake })
-        try? await Task.sleep(for: .milliseconds(150))
+        try? await Task.sleep(for: .seconds(1))
         #expect(harness.workers.made[0].state.get.shutdowns == 0)
         await recovery.value
         #expect(model.savedTake == nil)
