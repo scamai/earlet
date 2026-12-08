@@ -292,8 +292,8 @@ docs/      Development, design, and acceptance guides
 
 [Contributions](CONTRIBUTING.md) follow the documented tests and sign-off
 requirements. [Automated checks](https://github.com/scamai/earlet/actions/workflows/ci.yml)
-run the Linux and Mac suites on GitHub for every pull request and every
-publication to `main`. Report security
+run the Linux suites and the Mac package check on GitHub for every pull
+request and every publication to `main`. Report security
 problems [privately](SECURITY.md).
 
 Apache License 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE), and

@@ -30,21 +30,18 @@ jobs:
       - name: Boundary and Python gates
         run: python tools/run_tests.py --suite boundary --suite python-gate --ci
 
-  # The Mac suites run on GitHub's hosted Mac, which is free for a public
-  # repository, on every pull request, push to main and manual run. Each run
-  # gets a fresh machine, so a pull request's code never runs on a project
-  # machine. Only the Linux job is a required check.
+  # The shared suites and the app package run on GitHub's hosted Mac, which
+  # is free for a public repository, on every pull request, push to main and
+  # manual run, each on a fresh machine. Only the Linux job is a required
+  # check. The Swift suite is not run here yet: on this 3-core runner some of
+  # its tests hang or miss their timing (4 of 5 runs hung on 2026-12-08), so it
+  # runs on a maintainer's Mac before each publication instead.
   macos:
     name: Earlet (macOS)
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       TMPDIR: /tmp
-      # GitHub's hosted Mac has 3 cores. With Swift Testing's default
-      # parallelism, tests that block a thread while awaiting a Task can take
-      # every cooperative thread, and the suite stops making progress. One test
-      # at a time completes in about four minutes. XCTest keeps its workers.
-      SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: "1"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -67,7 +64,7 @@ jobs:
           done
           echo "::error::no Python 3.11 or later on this runner"
           exit 1
-      - name: Shared, Swift, and package gates
+      - name: Shared and package gates
         run: |
           export PATH="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/earlet-venv/bin:$PATH"
-          python tools/run_tests.py --suite boundary --suite python-gate --suite swift --suite mac-package --ci
+          python tools/run_tests.py --suite boundary --suite python-gate --suite mac-package --ci
