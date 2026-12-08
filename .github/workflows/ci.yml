@@ -30,17 +30,13 @@ jobs:
       - name: Boundary and Python gates
         run: python tools/run_tests.py --suite boundary --suite python-gate --ci
 
-  # The Mac suites run on the project's own Mac, never on a GitHub-hosted Mac.
-  # That runner accepts this workflow only from main, so the job runs on a push
-  # to main (a publication) and on a manual run from main, and never on a pull
-  # request: a pull request's code does not run on the project's machine.
-  # A fork, which has no such runner, skips the job.
+  # The Mac suites run on GitHub's hosted Mac, which is free for a public
+  # repository, on every pull request, push to main and manual run. Each run
+  # gets a fresh machine, so a pull request's code never runs on a project
+  # machine. Only the Linux job is a required check.
   macos:
     name: Earlet (macOS)
-    if: >-
-      github.event.repository.fork == false && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       TMPDIR: /tmp
@@ -48,10 +44,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      # actions/setup-python installs a Mac Python with `sudo installer`, which
-      # this runner cannot run, so the job uses the Mac's own Python 3.11 or
-      # later (Homebrew's when present) in a virtual environment outside the
-      # checkout. Neither step needs GITHUB_PATH, so ci-local runs them too.
+      # The job uses the Mac's own Python 3.11 or later (Homebrew's when
+      # present) in a virtual environment outside the checkout, not
+      # actions/setup-python. Neither step needs GITHUB_PATH, so ci-local runs
+      # them unchanged on a contributor's Mac.
       - name: Test dependencies
         run: |
           venv="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/earlet-venv"
